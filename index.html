@@ -156,6 +156,36 @@
         <!-- Combat Event Feed (Mid-Left) -->
         <div id="combat-log"></div>
 
+        <!-- Submerged Deep-Dive Large Center Hydrophone & Surface Plot -->
+        <div id="submerged-plot-screen" class="hidden">
+          <div class="submerged-plot-card">
+            <div class="submerged-header">
+              <span>HYDROPHONE &amp; SURFACE TACTICAL PLOT — DEEP SUBMERGED</span>
+              <span class="submerged-hint">PRESS <kbd>▲</kbd> FOR PERISCOPE DEPTH (45 FT)</span>
+            </div>
+            <div class="submerged-body">
+              <div class="large-radar-wrap">
+                <canvas id="large-radar-canvas" width="600" height="600"></canvas>
+              </div>
+              <div class="depth-column">
+                <div class="depth-col-title">DEPTH</div>
+                <div class="depth-meter-track">
+                  <div class="depth-mark mark-peri" style="top: 20.5%"><span>45'</span></div>
+                  <div class="depth-mark mark-deep" style="top: 90.9%"><span>200'</span></div>
+                  <div class="depth-meter-fill" id="depth-meter-fill"></div>
+                  <div class="depth-meter-pointer" id="depth-meter-pointer"></div>
+                </div>
+                <div class="depth-digital" id="submerged-depth-val">200 FT</div>
+                <div class="depth-state-tag" id="submerged-depth-tag">SUBMERGED</div>
+              </div>
+            </div>
+            <div class="submerged-footer">
+              <span>RANGE SCALE: 2.8 KM (NORTH-UP)</span>
+              <span>STEER WITH <kbd>A</kbd><kbd>D</kbd> • THROTTLE <kbd>W</kbd><kbd>S</kbd> • SONAR PING <kbd>P</kbd></span>
+            </div>
+          </div>
+        </div>
+
         <!-- Tactical Pause Banner -->
         <div id="pause-overlay" class="hidden">
           <div class="pause-box">
@@ -165,7 +195,7 @@
         </div>
 
         <!-- Bottom-Left Surface Sonar / Radar Scope -->
-        <div class="hud-panel radar-panel">
+        <div class="hud-panel radar-panel" id="mini-radar-panel">
           <div class="panel-header">HYDROPHONE &amp; SURFACE PLOT</div>
           <canvas id="radar-canvas" width="180" height="180"></canvas>
           <div class="radar-footer">RANGE SCALE: 2.8 KM</div>
@@ -178,6 +208,10 @@
               <span class="gauge-label">SUB SPEED</span>
               <span class="gauge-val" id="hud-sub-speed">0.0 kts</span>
             </div>
+            <div class="gauge-item">
+              <span class="gauge-label">KEEL DEPTH</span>
+              <span class="gauge-val" id="hud-sub-depth">45 ft (PERI)</span>
+            </div>
             <div class="gauge-item throttle-gauge">
               <span class="gauge-label">THROTTLE (<span id="hud-telegraph">ALL STOP</span>)</span>
               <div class="throttle-track">
@@ -186,8 +220,8 @@
               </div>
             </div>
             <div class="gauge-item">
-              <span class="gauge-label">ACTIVE TORPEDOES</span>
-              <span class="gauge-val accent" id="hud-active-torps">0 IN WATER</span>
+              <span class="gauge-label">TORPEDOES</span>
+              <span class="gauge-val accent" id="hud-active-torps">0 ACTIVE</span>
             </div>
           </div>
 
@@ -220,6 +254,7 @@
           <div class="panel-header">HELM &amp; FIRE CONTROLS</div>
           <div class="ctrl-line"><kbd>W</kbd><kbd>S</kbd><span>Throttle Up / Slow &amp; Reverse</span></div>
           <div class="ctrl-line"><kbd>A</kbd><kbd>D</kbd><span>Turn Submarine Left / Right</span></div>
+          <div class="ctrl-line"><kbd>▼</kbd><kbd>▲</kbd><span>Dive (200 ft) / Periscope Depth</span></div>
           <div class="ctrl-line"><kbd>ENTER</kbd><span>Fire Torpedo (Straight Ahead)</span></div>
           <div class="ctrl-line"><kbd>SPACE</kbd><span>Pause / Resume Game</span></div>
           <div class="ctrl-line"><kbd>Z</kbd> / <kbd>WHEEL</kbd><span>Periscope Zoom (1x / 2.5x / 5x)</span></div>
