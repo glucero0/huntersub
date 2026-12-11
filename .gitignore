@@ -1,4 +1,15 @@
 node_modules/
 dist/
 .DS_Store
+Thumbs.db
 *.local
+*.log
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12

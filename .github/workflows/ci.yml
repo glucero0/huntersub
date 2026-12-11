@@ -1,0 +1,39 @@
+name: Security & Build CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  audit-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies cleanly (scripts disabled)
+        run: npm ci --ignore-scripts
+
+      - name: Audit dependencies for vulnerabilities
+        run: npm audit --audit-level=moderate
+
+      - name: Check for unsafe DOM sinks
+        run: |
+          if grep -rnE "innerHTML|outerHTML|eval\(" index.html src/; then
+            echo "Unsafe DOM or eval sink detected!"
+            exit 1
+          fi
+
+      - name: Verify production build
+        run: npm run build
