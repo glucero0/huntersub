@@ -216,12 +216,23 @@ function addShip(classKey, x, z, headingRad, turnRate = 0) {
   ship.turnRate = turnRate;
   scene.add(ship.mesh);
 
-  // Create persistent DOM marker element for HUD world projection
+  // Create persistent DOM marker elements via safe textContent nodes
   const el = document.createElement('div');
   el.className = 'ship-marker';
-  el.innerHTML = `<span class="m-class">${ship.spec.className.toUpperCase()}</span><span class="m-dist">0m</span>`;
+
+  const classSpan = document.createElement('span');
+  classSpan.className = 'm-class';
+  classSpan.textContent = ship.spec.className.toUpperCase();
+
+  const distSpan = document.createElement('span');
+  distSpan.className = 'm-dist';
+  distSpan.textContent = '0m';
+
+  el.append(classSpan, distSpan);
   document.getElementById('world-markers').appendChild(el);
   ship.markerEl = el;
+  ship.markerClassEl = classSpan;
+  ship.markerDistEl = distSpan;
 
   ships.push(ship);
   return ship;
@@ -967,7 +978,8 @@ function updateTargetingAndHUD() {
           const sy = THREE.MathUtils.clamp((-projVec.y * 0.5 + 0.5) * h, 105, h - 140);
 
           const statusTag = ship.sinking ? ' [SINKING]' : '';
-          ship.markerEl.innerHTML = `<span class="m-class">${ship.spec.className.toUpperCase()}${statusTag}</span><span class="m-dist">${Math.round(dist)} m</span>`;
+          ship.markerClassEl.textContent = `${ship.spec.className.toUpperCase()}${statusTag}`;
+          ship.markerDistEl.textContent = `${Math.round(dist)} m`;
           ship.markerEl.classList.toggle('sinking', ship.sinking);
 
           visibleMarkers.push({ ship, sx, sy, dist });
