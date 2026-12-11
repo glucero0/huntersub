@@ -448,6 +448,184 @@ body {
   }
 }
 
+/* Submerged Full-Center Hydrophone & Surface Plot Screen */
+#submerged-plot-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 92px 298px 136px 256px;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(4, 22, 24, 0.94) 0%,
+    rgba(2, 10, 14, 0.98) 75%
+  );
+  z-index: -1;
+  pointer-events: none;
+}
+
+#submerged-plot-screen.hidden {
+  display: none;
+}
+
+.submerged-plot-card {
+  width: 100%;
+  height: 100%;
+  max-width: 820px;
+  max-height: 720px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: rgba(4, 18, 20, 0.94);
+  border: 1.5px solid rgba(90, 245, 170, 0.52);
+  border-radius: 6px;
+  padding: 12px 16px;
+  box-shadow:
+    0 10px 40px rgba(0, 0, 0, 0.85),
+    inset 0 0 32px rgba(45, 200, 130, 0.09);
+}
+
+.submerged-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  color: #7bffbf;
+  border-bottom: 1px solid rgba(85, 235, 162, 0.28);
+  padding-bottom: 8px;
+}
+
+.submerged-hint {
+  font-size: 11px;
+  color: #ffd166;
+  letter-spacing: 0.8px;
+}
+
+.submerged-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 10px 0;
+}
+
+.large-radar-wrap {
+  height: 100%;
+  aspect-ratio: 1 / 1;
+  max-width: calc(100% - 82px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#large-radar-canvas {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 1.5px solid rgba(95, 250, 175, 0.55);
+  background: radial-gradient(
+    circle,
+    rgba(12, 52, 40, 0.92) 0%,
+    rgba(5, 22, 20, 0.96) 72%,
+    rgba(2, 11, 12, 0.99) 100%
+  );
+  box-shadow:
+    0 0 28px rgba(65, 225, 145, 0.16),
+    inset 0 0 26px rgba(65, 225, 145, 0.12);
+}
+
+.depth-column {
+  height: 92%;
+  width: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(7, 26, 28, 0.78);
+  border: 1px solid rgba(85, 235, 162, 0.3);
+  border-radius: 4px;
+  padding: 8px 6px;
+}
+
+.depth-col-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #65cfa0;
+  margin-bottom: 6px;
+}
+
+.depth-meter-track {
+  position: relative;
+  flex: 1;
+  width: 16px;
+  background: rgba(3, 12, 14, 0.95);
+  border: 1px solid rgba(85, 235, 162, 0.35);
+  border-radius: 2px;
+}
+
+.depth-meter-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 20%;
+  background: linear-gradient(180deg, rgba(77, 255, 170, 0.35), rgba(45, 195, 255, 0.75));
+}
+
+.depth-meter-pointer {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  height: 3px;
+  background: #ffd166;
+  box-shadow: 0 0 6px #ffd166;
+  top: 20%;
+}
+
+.depth-mark {
+  position: absolute;
+  right: 20px;
+  transform: translateY(-50%);
+  font-size: 9px;
+  color: #7ee3b1;
+  white-space: nowrap;
+}
+
+.depth-digital {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffd166;
+}
+
+.depth-state-tag {
+  margin-top: 2px;
+  font-size: 8.5px;
+  letter-spacing: 0.6px;
+  color: #7bffbf;
+}
+
+.submerged-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+  color: #6bc499;
+  border-top: 1px solid rgba(85, 235, 162, 0.24);
+  padding-top: 7px;
+}
+
+@media (max-width: 1120px) {
+  #submerged-plot-screen {
+    padding: 90px 245px 134px 200px;
+  }
+}
+
 /* Tactical Pause Overlay */
 #pause-overlay {
   position: absolute;
@@ -516,12 +694,13 @@ body {
   bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
-  width: 470px;
+  width: 515px;
 }
 
 .helm-gauges {
   display: flex;
   justify-content: space-between;
+  gap: 10px;
   border-bottom: 1px solid rgba(85, 235, 162, 0.22);
   padding-bottom: 7px;
   margin-bottom: 8px;

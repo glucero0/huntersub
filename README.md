@@ -22,9 +22,10 @@ A first-person 3D submarine naval combat game built for the browser. Command a s
 
 | Input | Action |
 | :--- | :--- |
-| `W` / `S` (or `↑` / `↓`) | Increase Ahead Throttle / Reduce Speed & Reverse (`ALL STOP` detent at `0.0 kts`) |
+| `W` / `S` | Increase Ahead Throttle / Reduce Speed & Reverse (`ALL STOP` detent at `0.0 kts`) |
 | `X` | Instant `ALL STOP` (`0.0 kts`) |
 | `A` / `D` | Turn Submarine Left / Right |
+| `↓` / `↑` (`Down` / `Up` Arrow) | Dive to `200 ft` (Full-Screen Hydrophone & Surface Plot) / Return to Periscope Depth (`45 ft`) |
 | `Enter` | Fire Torpedo (straight ahead along periscope crosshairs) |
 | `Space` | Tactical Pause / Resume |
 | `Z` / Mouse Wheel | Cycle Periscope Optical Zoom (`1.0x` / `2.5x` / `5.0x`) |

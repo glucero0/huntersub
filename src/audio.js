@@ -93,6 +93,61 @@ export class SoundEngine {
     osc.stop(now + 0.95);
   }
 
+  playBallastDive(isDiving = true) {
+    this.init();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    if (isDiving) {
+      // Classic submarine dive alarm two-tone pulse + ballast flood vent rush
+      for (let pulse = 0; pulse < 2; pulse++) {
+        const t0 = now + pulse * 0.34;
+        const horn = this.ctx.createOscillator();
+        const hornGain = this.ctx.createGain();
+        horn.type = 'sawtooth';
+        horn.frequency.setValueAtTime(440, t0);
+        horn.frequency.linearRampToValueAtTime(590, t0 + 0.14);
+        horn.frequency.linearRampToValueAtTime(390, t0 + 0.28);
+
+        const hornFilter = this.ctx.createBiquadFilter();
+        hornFilter.type = 'bandpass';
+        hornFilter.frequency.value = 620;
+        hornFilter.Q.value = 2.2;
+
+        hornGain.gain.setValueAtTime(0.001, t0);
+        hornGain.gain.linearRampToValueAtTime(0.16, t0 + 0.03);
+        hornGain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.29);
+
+        horn.connect(hornFilter);
+        hornFilter.connect(hornGain);
+        hornGain.connect(this.masterGain);
+        horn.start(t0);
+        horn.stop(t0 + 0.3);
+      }
+    }
+
+    // Ballast water flood (diving) or high-pressure air blow (surfacing to periscope depth)
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.createNoiseBuffer(1.7);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(isDiving ? 420 : 950, now);
+    filter.frequency.exponentialRampToValueAtTime(isDiving ? 160 : 380, now + 1.5);
+    filter.Q.value = 1.2;
+
+    const airGain = this.ctx.createGain();
+    airGain.gain.setValueAtTime(0.005, now);
+    airGain.gain.linearRampToValueAtTime(0.28, now + 0.15);
+    airGain.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+
+    noise.connect(filter);
+    filter.connect(airGain);
+    airGain.connect(this.masterGain);
+    noise.start(now);
+    noise.stop(now + 1.65);
+  }
+
   playTorpedoLaunch() {
     this.init();
     if (!this.ctx || this.muted) return;
