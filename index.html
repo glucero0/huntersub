@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SUB HUNTER — Periscope Tactical Command</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="game-container">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Dynamic 3D-projected On-Screen Ship Contact Markers & Lead Indicator -->
+      <div id="world-markers"></div>
+
+      <!-- Periscope Optical Mask, Vignette, Scanlines & Stadia Reticle -->
+      <div id="periscope-optics">
+        <div class="lens-vignette"></div>
+        <div class="lens-glass-glare"></div>
+
+        <!-- Precision Attack Periscope Stadia Crosshair SVG -->
+        <svg class="reticle-svg" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice">
+          <!-- Outer optical housing ring -->
+          <circle cx="500" cy="500" r="465" fill="none" stroke="rgba(90, 255, 168, 0.22)" stroke-width="1.5" />
+          <circle cx="500" cy="500" r="458" fill="none" stroke="rgba(90, 255, 168, 0.1)" stroke-width="1" stroke-dasharray="4 8" />
+
+          <!-- Horizontal stadia hairline -->
+          <line x1="80" y1="500" x2="468" y2="500" stroke="rgba(90, 255, 168, 0.48)" stroke-width="1.2" />
+          <line x1="532" y1="500" x2="920" y2="500" stroke="rgba(90, 255, 168, 0.48)" stroke-width="1.2" />
+
+          <!-- Vertical rangefinder hairline -->
+          <line x1="500" y1="90" x2="500" y2="468" stroke="rgba(90, 255, 168, 0.42)" stroke-width="1.2" />
+          <line x1="500" y1="532" x2="500" y2="910" stroke="rgba(90, 255, 168, 0.42)" stroke-width="1.2" />
+
+          <!-- Horizontal mil-scale graduation ticks -->
+          <g stroke="rgba(90, 255, 168, 0.55)" stroke-width="1.2">
+            <line x1="200" y1="490" x2="200" y2="510" />
+            <line x1="260" y1="494" x2="260" y2="506" />
+            <line x1="320" y1="488" x2="320" y2="512" />
+            <line x1="380" y1="494" x2="380" y2="506" />
+            <line x1="440" y1="488" x2="440" y2="512" />
+
+            <line x1="560" y1="488" x2="560" y2="512" />
+            <line x1="620" y1="494" x2="620" y2="506" />
+            <line x1="680" y1="488" x2="680" y2="512" />
+            <line x1="740" y1="494" x2="740" y2="506" />
+            <line x1="800" y1="490" x2="800" y2="510" />
+          </g>
+
+          <!-- Vertical stadium ticks -->
+          <g stroke="rgba(90, 255, 168, 0.5)" stroke-width="1.2">
+            <line x1="492" y1="260" x2="508" y2="260" />
+            <line x1="495" y1="320" x2="505" y2="320" />
+            <line x1="490" y1="380" x2="510" y2="380" />
+            <line x1="495" y1="440" x2="505" y2="440" />
+
+            <line x1="495" y1="560" x2="505" y2="560" />
+            <line x1="490" y1="620" x2="510" y2="620" />
+            <line x1="495" y1="680" x2="505" y2="680" />
+            <line x1="492" y1="740" x2="508" y2="740" />
+          </g>
+
+          <!-- Center aiming chevron & precision pip -->
+          <path d="M 486 514 L 500 500 L 514 514" fill="none" stroke="#6dffb8" stroke-width="2" />
+          <circle cx="500" cy="500" r="2.5" fill="#6dffb8" />
+          <circle cx="500" cy="500" r="32" fill="none" stroke="rgba(109, 255, 184, 0.35)" stroke-width="1.2" />
+        </svg>
+      </div>
+
+      <!-- Tactical Periscope HUD Layer -->
+      <div id="hud">
+        <!-- Top Compass Bearing Tape -->
+        <div class="top-bar">
+          <div class="compass-housing">
+            <div class="compass-caret">▼</div>
+            <div class="compass-strip-window">
+              <canvas id="compass-canvas" width="460" height="38"></canvas>
+            </div>
+            <div class="bearing-readout">
+              BRG <span id="hud-bearing">000°</span>
+              <span class="sub-hdg-tag">SUB HDG <span id="hud-sub-heading">000°</span></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top-Left Mission & Score Summary -->
+        <div class="hud-panel mission-panel">
+          <div class="panel-header">PERISCOPE ATTACK CONSOLE</div>
+          <div class="stat-grid">
+            <div class="stat-cell">
+              <span class="stat-label">SHIPS SUNK</span>
+              <span class="stat-value" id="hud-sunk-count">0</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">TONNAGE SUNK</span>
+              <span class="stat-value" id="hud-tonnage">0 t</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">CONTACTS</span>
+              <span class="stat-value" id="hud-contacts-count">0</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">OPTICS ZOOM</span>
+              <span class="stat-value accent" id="hud-zoom">1.0x WIDE</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top-Right Target Identification & Telemetry Panel -->
+        <div class="hud-panel target-panel" id="target-panel">
+          <div class="panel-header">
+            <span>OPTICAL TARGET TELEMETRY</span>
+            <span class="lock-badge" id="target-lock-badge">SCANNING</span>
+          </div>
+
+          <div id="target-content-active">
+            <div class="target-title" id="target-name">—</div>
+            <div class="target-class-line">
+              <span id="target-class">NO CONTACT IN RETICLE</span>
+              <span class="category-pill" id="target-category">—</span>
+            </div>
+
+            <div class="distance-highlight">
+              <span class="dist-label">RANGE / DISTANCE</span>
+              <span class="dist-value" id="target-distance">--- m</span>
+            </div>
+
+            <div class="telemetry-rows">
+              <div class="tel-row">
+                <span>DIMENSIONS / DISP</span>
+                <strong id="target-specs">—</strong>
+              </div>
+              <div class="tel-row">
+                <span>SPEED / COURSE</span>
+                <strong id="target-motion">—</strong>
+              </div>
+              <div class="tel-row">
+                <span>REL BEARING</span>
+                <strong id="target-bearing">—</strong>
+              </div>
+            </div>
+
+            <div class="hull-integrity-block">
+              <div class="hull-label-row">
+                <span>HULL INTEGRITY</span>
+                <span id="target-hp-text">100%</span>
+              </div>
+              <div class="hull-bar-bg">
+                <div class="hull-bar-fill" id="target-hp-bar"></div>
+              </div>
+              <div class="damage-status-text" id="target-status">AWAITING TARGET</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Combat Event Feed (Mid-Left) -->
+        <div id="combat-log"></div>
+
+        <!-- Tactical Pause Banner -->
+        <div id="pause-overlay" class="hidden">
+          <div class="pause-box">
+            <div class="pause-title">TACTICAL PAUSE</div>
+            <div class="pause-sub">PRESS <kbd>SPACE</kbd> TO RESUME PATROL</div>
+          </div>
+        </div>
+
+        <!-- Bottom-Left Surface Sonar / Radar Scope -->
+        <div class="hud-panel radar-panel">
+          <div class="panel-header">HYDROPHONE &amp; SURFACE PLOT</div>
+          <canvas id="radar-canvas" width="180" height="180"></canvas>
+          <div class="radar-footer">RANGE SCALE: 2.8 KM</div>
+        </div>
+
+        <!-- Bottom-Center Torpedo Fire Control & Submarine Helm -->
+        <div class="hud-panel helm-torpedo-panel">
+          <div class="helm-gauges">
+            <div class="gauge-item">
+              <span class="gauge-label">SUB SPEED</span>
+              <span class="gauge-val" id="hud-sub-speed">0.0 kts</span>
+            </div>
+            <div class="gauge-item throttle-gauge">
+              <span class="gauge-label">THROTTLE (<span id="hud-telegraph">ALL STOP</span>)</span>
+              <div class="throttle-track">
+                <div class="throttle-zero-tick"></div>
+                <div class="throttle-fill" id="hud-throttle-fill"></div>
+              </div>
+            </div>
+            <div class="gauge-item">
+              <span class="gauge-label">ACTIVE TORPEDOES</span>
+              <span class="gauge-val accent" id="hud-active-torps">0 IN WATER</span>
+            </div>
+          </div>
+
+          <div class="tubes-row" id="tubes-container">
+            <div class="tube-box ready" data-tube="0">
+              <div class="tube-name">TUBE 1</div>
+              <div class="tube-state">READY</div>
+              <div class="tube-bar"><div class="tube-fill" style="width: 100%"></div></div>
+            </div>
+            <div class="tube-box ready" data-tube="1">
+              <div class="tube-name">TUBE 2</div>
+              <div class="tube-state">READY</div>
+              <div class="tube-bar"><div class="tube-fill" style="width: 100%"></div></div>
+            </div>
+            <div class="tube-box ready" data-tube="2">
+              <div class="tube-name">TUBE 3</div>
+              <div class="tube-state">READY</div>
+              <div class="tube-bar"><div class="tube-fill" style="width: 100%"></div></div>
+            </div>
+            <div class="tube-box ready" data-tube="3">
+              <div class="tube-name">TUBE 4</div>
+              <div class="tube-state">READY</div>
+              <div class="tube-bar"><div class="tube-fill" style="width: 100%"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom-Right Controls Legend -->
+        <div class="hud-panel controls-panel">
+          <div class="panel-header">HELM &amp; FIRE CONTROLS</div>
+          <div class="ctrl-line"><kbd>W</kbd><kbd>S</kbd><span>Throttle Up / Slow &amp; Reverse</span></div>
+          <div class="ctrl-line"><kbd>A</kbd><kbd>D</kbd><span>Turn Submarine Left / Right</span></div>
+          <div class="ctrl-line"><kbd>ENTER</kbd><span>Fire Torpedo (Straight Ahead)</span></div>
+          <div class="ctrl-line"><kbd>SPACE</kbd><span>Pause / Resume Game</span></div>
+          <div class="ctrl-line"><kbd>Z</kbd> / <kbd>WHEEL</kbd><span>Periscope Zoom (1x / 2.5x / 5x)</span></div>
+          <div class="ctrl-line"><kbd>◀</kbd><kbd>▶</kbd> / <kbd>DRAG</kbd><span>Pan Periscope (<kbd>C</kbd> Center)</span></div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
