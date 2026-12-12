@@ -382,4 +382,110 @@ export class SoundEngine {
     osc1.stop(now + 2.5);
     osc2.stop(now + 2.5);
   }
+
+  // Hostile destroyer active ASDIC / sonar ping echoing against submarine hull
+  playHostileAsdicPing(distance = 600) {
+    this.init();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const atten = Math.max(0.06, Math.min(0.85, 380 / Math.max(80, distance)));
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(2150, now);
+    osc.frequency.exponentialRampToValueAtTime(2090, now + 0.42);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.22 * atten, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.48);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.5);
+  }
+
+  // Underwater depth-charge detonation & metallic submarine pressure-hull rattle
+  playDepthChargeBlast(distance = 90, hitSub = false) {
+    this.init();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const atten = Math.max(0.25, Math.min(1.0, 160 / Math.max(25, distance)));
+
+    // Deep underwater pressure shockwave
+    const subOsc = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(115, now);
+    subOsc.frequency.exponentialRampToValueAtTime(24, now + 1.15);
+
+    subGain.gain.setValueAtTime(0.9 * atten, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+    subOsc.connect(subGain);
+    subGain.connect(this.masterGain);
+    subOsc.start(now);
+    subOsc.stop(now + 1.25);
+
+    // Muffled water-hammer roar
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.createNoiseBuffer(2.0);
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(hitSub ? 1900 : 950, now);
+    filter.frequency.exponentialRampToValueAtTime(110, now + 1.7);
+
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.01, now);
+    nGain.gain.linearRampToValueAtTime(0.85 * atten, now + 0.02);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 1.85);
+
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.masterGain);
+    noise.start(now);
+    noise.stop(now + 1.9);
+
+    if (hitSub) {
+      // Metallic hull creak / rivet clang when sub takes direct damage
+      const clang = this.ctx.createOscillator();
+      const clangGain = this.ctx.createGain();
+      clang.type = 'triangle';
+      clang.frequency.setValueAtTime(420, now + 0.03);
+      clang.frequency.exponentialRampToValueAtTime(135, now + 0.45);
+      clangGain.gain.setValueAtTime(0.32, now + 0.03);
+      clangGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+      clang.connect(clangGain);
+      clangGain.connect(this.masterGain);
+      clang.start(now + 0.03);
+      clang.stop(now + 0.5);
+    }
+  }
+
+  // Destroyer naval shell splash / impact
+  playShellSplash(distance = 120, hitSub = false) {
+    this.init();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const atten = Math.max(0.2, Math.min(1.0, 220 / Math.max(40, distance)));
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.createNoiseBuffer(1.2);
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(hitSub ? 980 : 620, now);
+    filter.frequency.exponentialRampToValueAtTime(190, now + 0.95);
+    filter.Q.value = 0.9;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.01, now);
+    gain.gain.linearRampToValueAtTime(0.6 * atten, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    noise.start(now);
+    noise.stop(now + 1.1);
+  }
 }

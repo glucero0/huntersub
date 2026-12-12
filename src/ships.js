@@ -8,26 +8,65 @@ import {
 import { getWaveHeight, getWaveSlope } from './ocean.js';
 
 export const SHIP_CLASSES = {
-  CORVETTE: {
-    id: 'CORVETTE',
-    className: 'Patrol Corvette',
-    category: 'SMALL ESCORT',
-    length: 48,
-    beam: 8.2,
-    draft: 3.2,
-    freeboard: 3.6,
-    tonnage: 950,
+  // --- CIVILIAN ---
+  TRAWLER: {
+    id: 'TRAWLER',
+    className: 'Coastal Fishing Trawler',
+    category: 'CIVILIAN VESSEL',
+    scenarioCategory: 'Civilian',
+    length: 54,
+    beam: 9.2,
+    draft: 3.4,
+    freeboard: 3.8,
+    tonnage: 1250,
     maxHp: 1,
-    speedKts: 19,
-    points: 1000,
-    hullColor: '#566573',
-    deckStyle: 'steel',
-    names: ['PC-14 KESTREL', 'PC-22 HARRIER', 'PC-09 CORMORANT', 'PC-31 PETREL', 'PC-18 OSPREY'],
+    speedKts: 12,
+    points: 800,
+    hullColor: '#2b4c65',
+    deckStyle: 'wood',
+    names: ['FV NORTH CAPE', 'FV SEA HARVEST', 'FV STELLA MARIS', 'FV SILVER COD', 'FV ALBATROSS'],
   },
+  FERRY: {
+    id: 'FERRY',
+    className: 'Passenger Steam Ferry',
+    category: 'CIVILIAN PASSENGER',
+    scenarioCategory: 'Civilian',
+    length: 92,
+    beam: 15.2,
+    draft: 4.5,
+    freeboard: 5.4,
+    tonnage: 4600,
+    maxHp: 2,
+    speedKts: 15,
+    points: 1800,
+    hullColor: '#1f364d',
+    deckStyle: 'wood',
+    names: ['MV FJORD QUEEN', 'SS CHANNEL STAR', 'MV ISLAND PRINCESS', 'SS CALEDONIA', 'MV NORDIC EXPRESS'],
+  },
+  LINER: {
+    id: 'LINER',
+    className: 'Grand Ocean Liner',
+    category: 'CIVILIAN LINER',
+    scenarioCategory: 'Civilian',
+    length: 196,
+    beam: 26.5,
+    draft: 8.8,
+    freeboard: 8.2,
+    tonnage: 28500,
+    maxHp: 3,
+    speedKts: 19,
+    points: 5200,
+    hullColor: '#1c2128',
+    deckStyle: 'wood',
+    names: ['RMS EMPRESS', 'SS OLYMPIA', 'RMS ATLANTICA', 'SS MAJESTIC STAR', 'RMS AURORA'],
+  },
+
+  // --- TRANSPORT ---
   FREIGHTER: {
     id: 'FREIGHTER',
     className: 'Cargo Freighter',
     category: 'MEDIUM MERCHANT',
+    scenarioCategory: 'Transport',
     length: 114,
     beam: 16.5,
     draft: 6.0,
@@ -40,26 +79,28 @@ export const SHIP_CLASSES = {
     deckStyle: 'steel',
     names: ['SS ATLANTIC TRADER', 'MV NORTHERN STAR', 'SS CAPE VERDE', 'MV BALTIC CROWN', 'SS MERIDIAN'],
   },
-  DESTROYER: {
-    id: 'DESTROYER',
-    className: 'Fleet Destroyer',
-    category: 'WARSHIP ESCORT',
-    length: 128,
-    beam: 13.6,
-    draft: 5.2,
-    freeboard: 5.6,
-    tonnage: 2650,
-    maxHp: 2,
-    speedKts: 22,
-    points: 3200,
-    hullColor: '#5d6b78',
+  TROOPSHIP: {
+    id: 'TROOPSHIP',
+    className: 'Naval Supply Transport',
+    category: 'HEAVY TRANSPORT',
+    scenarioCategory: 'Transport',
+    length: 146,
+    beam: 19.6,
+    draft: 6.8,
+    freeboard: 6.8,
+    tonnage: 12800,
+    maxHp: 3,
+    speedKts: 14,
+    points: 3400,
+    hullColor: '#434d4b',
     deckStyle: 'steel',
-    names: ['DD-412 VANGUARD', 'DD-389 TEMPEST', 'DD-451 RESOLUTE', 'DD-504 TALON', 'DD-477 SABRE'],
+    names: ['USAT RESOLUTE', 'SS LIBERTY BELL', 'MV VICTORY SUPPLY', 'SS ARGOSY', 'MV PIONEER'],
   },
   TANKER: {
     id: 'TANKER',
     className: 'Heavy Oil Tanker',
     category: 'LARGE AUXILIARY',
+    scenarioCategory: 'Transport',
     length: 172,
     beam: 24.0,
     draft: 8.2,
@@ -72,10 +113,47 @@ export const SHIP_CLASSES = {
     deckStyle: 'tanker',
     names: ['MT PACIFIC GULF', 'MT SOVEREIGN OIL', 'MT TITANIC SUN', 'MT NEPTUNE CRUDE', 'MT BLACKWATER'],
   },
+
+  // --- MILITARY ---
+  CORVETTE: {
+    id: 'CORVETTE',
+    className: 'Patrol Corvette',
+    category: 'SMALL ESCORT',
+    scenarioCategory: 'Military',
+    length: 48,
+    beam: 8.2,
+    draft: 3.2,
+    freeboard: 3.6,
+    tonnage: 950,
+    maxHp: 1,
+    speedKts: 19,
+    points: 1000,
+    hullColor: '#566573',
+    deckStyle: 'steel',
+    names: ['PC-14 KESTREL', 'PC-22 HARRIER', 'PC-09 CORMORANT', 'PC-31 PETREL', 'PC-18 OSPREY'],
+  },
+  DESTROYER: {
+    id: 'DESTROYER',
+    className: 'Fleet Destroyer',
+    category: 'WARSHIP ESCORT',
+    scenarioCategory: 'Military',
+    length: 128,
+    beam: 13.6,
+    draft: 5.2,
+    freeboard: 5.6,
+    tonnage: 2650,
+    maxHp: 2,
+    speedKts: 22,
+    points: 3200,
+    hullColor: '#5d6b78',
+    deckStyle: 'steel',
+    names: ['DD-412 VANGUARD', 'DD-389 TEMPEST', 'DD-451 RESOLUTE', 'DD-504 TALON', 'DD-477 SABRE'],
+  },
   BATTLESHIP: {
     id: 'BATTLESHIP',
     className: 'Dreadnought Battleship',
     category: 'CAPITAL WARSHIP',
+    scenarioCategory: 'Military',
     length: 220,
     beam: 31.0,
     draft: 9.5,
@@ -976,6 +1054,184 @@ export function createShipEntity(classKey, customName = null) {
     mast.position.set(0, H + 17.5, 21.5);
     group.add(mast);
     spinners.push(radarSpinner);
+  } else if (classKey === 'TRAWLER') {
+    // Coastal Fishing Trawler: raised bow forecastle, forward white wheelhouse, fishing derrick & stern A-frame gantry
+    const fcastle = new THREE.Mesh(new THREE.BoxGeometry(6.6, 1.5, 11), metalGray);
+    fcastle.position.set(0, H + 0.7, 18.5);
+    group.add(fcastle);
+
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.6, 12.5), superMatWhite);
+    cabin.position.set(0, H + 1.3, 3.5);
+    group.add(cabin);
+
+    const wheelhouse = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.3, 5.4), superMatWhite);
+    wheelhouse.position.set(0, H + 3.7, 6.2);
+    group.add(wheelhouse);
+
+    const funnel = createFunnel(0.85, 3.8, '#d9822b', '#1b2026');
+    funnel.position.set(0, H + 2.6, 0.2);
+    group.add(funnel);
+    smokeStacks.push(new THREE.Vector3(0, H + 6.4, -0.3));
+
+    const { mast, radarSpinner } = createRadarMast(7.2, '#e2e8f0');
+    mast.position.set(0, H + 4.8, 5.2);
+    group.add(mast);
+    spinners.push(radarSpinner);
+
+    // Stern trawl A-frame gantry & net winch drum
+    const gantryMat = new THREE.MeshStandardMaterial({ color: '#c98838', roughness: 0.55, metalness: 0.3 });
+    for (let sx of [-2.6, 2.6]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 7.2, 7), gantryMat);
+      leg.position.set(sx, H + 3.3, -19.5);
+      leg.rotation.z = sx > 0 ? 0.14 : -0.14;
+      leg.rotation.x = -0.18;
+      group.add(leg);
+    }
+    const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.35, 0.45), gantryMat);
+    crossBeam.position.set(0, H + 6.7, -20.1);
+    group.add(crossBeam);
+
+    const winch = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 3.2, 10), metalGray);
+    winch.rotation.z = Math.PI * 0.5;
+    winch.position.set(0, H + 0.9, -9.5);
+    group.add(winch);
+  } else if (classKey === 'FERRY') {
+    // Passenger Steam Ferry: long two-deck white promenade superstructure, twin funnels, lifeboats
+    const lowerDeck = new THREE.Mesh(new THREE.BoxGeometry(12.2, 3.2, 58), superMatWhite);
+    lowerDeck.position.set(0, H + 1.6, 1.0);
+    group.add(lowerDeck);
+
+    const upperDeck = new THREE.Mesh(new THREE.BoxGeometry(10.6, 3.0, 44), superMatWhite);
+    upperDeck.position.set(0, H + 4.7, 2.0);
+    group.add(upperDeck);
+
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(11.4, 2.5, 7.2), superMatWhite);
+    bridge.position.set(0, H + 7.4, 18.5);
+    group.add(bridge);
+
+    const wings = new THREE.Mesh(new THREE.BoxGeometry(14.6, 1.0, 2.8), superMatWhite);
+    wings.position.set(0, H + 6.9, 19.0);
+    group.add(wings);
+
+    for (let fz of [8.5, -5.5]) {
+      const funnel = createFunnel(1.45, 5.8, '#e04f33', '#161a20');
+      funnel.position.set(0, H + 6.2, fz);
+      group.add(funnel);
+      smokeStacks.push(new THREE.Vector3(0, H + 12.0, fz - 0.8));
+    }
+
+    for (let sx of [-1, 1]) {
+      for (let lz of [9, -7]) {
+        const lb = createLifeboatWithDavits(0.88);
+        lb.position.set(sx * 5.8, H + 6.2, lz);
+        group.add(lb);
+      }
+    }
+
+    const { mast, radarSpinner } = createRadarMast(8.2, '#dce3ea');
+    mast.position.set(0, H + 8.6, 17.5);
+    group.add(mast);
+    spinners.push(radarSpinner);
+  } else if (classKey === 'LINER') {
+    // Grand Ocean Liner: majestic 3-tier white promenade superstructure, 3 iconic buff/black funnels & row of lifeboats
+    const promA = new THREE.Mesh(new THREE.BoxGeometry(21.5, 3.8, 124), superMatWhite);
+    promA.position.set(0, H + 1.9, -2);
+    group.add(promA);
+
+    const promB = new THREE.Mesh(new THREE.BoxGeometry(19.2, 3.6, 102), superMatWhite);
+    promB.position.set(0, H + 5.6, -1);
+    group.add(promB);
+
+    const boatDeck = new THREE.Mesh(new THREE.BoxGeometry(16.8, 3.2, 82), superMatWhite);
+    boatDeck.position.set(0, H + 9.0, 1);
+    group.add(boatDeck);
+
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(18.6, 2.9, 9.5), superMatWhite);
+    bridge.position.set(0, H + 12.0, 36);
+    group.add(bridge);
+
+    const bridgeWings = new THREE.Mesh(new THREE.BoxGeometry(24.8, 1.2, 3.4), superMatWhite);
+    bridgeWings.position.set(0, H + 11.4, 36.8);
+    group.add(bridgeWings);
+
+    // Three tall raked ocean-liner funnels
+    for (const fz of [21, 0, -21]) {
+      const funnel = createFunnel(2.85, 11.2, '#d89b48', '#15181d');
+      funnel.position.set(0, H + 10.6, fz);
+      group.add(funnel);
+      smokeStacks.push(new THREE.Vector3(0, H + 21.8, fz - 1.5));
+    }
+
+    // Lifeboats lined along port and starboard boat deck
+    for (let sx of [-1, 1]) {
+      for (const lz of [26, 13, 0, -13, -26]) {
+        const lb = createLifeboatWithDavits(1.05);
+        lb.position.set(sx * 9.3, H + 10.6, lz);
+        group.add(lb);
+      }
+    }
+
+    const { mast: foreMast, radarSpinner } = createRadarMast(14.5, '#e5ebf0');
+    foreMast.position.set(0, H + 13.4, 34);
+    group.add(foreMast);
+    spinners.push(radarSpinner);
+
+    const { mast: aftMast } = createRadarMast(13.0, '#e5ebf0');
+    aftMast.position.set(0, H + 7.4, -56);
+    group.add(aftMast);
+  } else if (classKey === 'TROOPSHIP') {
+    // Naval Supply Transport: heavy victory/liberty transport with twin cranes, midship castle, twin stacks & vehicle cargo
+    const fcastle = new THREE.Mesh(new THREE.BoxGeometry(14.2, 2.4, 20), metalGray);
+    fcastle.position.set(0, H + 1.1, 58);
+    group.add(fcastle);
+
+    const midBase = new THREE.Mesh(new THREE.BoxGeometry(16.2, 3.6, 36), superMatNaval);
+    midBase.position.set(0, H + 1.8, 2);
+    group.add(midBase);
+
+    const midTier = new THREE.Mesh(new THREE.BoxGeometry(13.6, 3.4, 22), superMatWhite);
+    midTier.position.set(0, H + 5.3, 4);
+    group.add(midTier);
+
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(12.2, 2.8, 8.5), superMatWhite);
+    bridge.position.set(0, H + 8.4, 9.5);
+    group.add(bridge);
+
+    for (const fz of [3.5, -6.5]) {
+      const funnel = createFunnel(1.9, 7.2, '#4d5855', '#181c20');
+      funnel.position.set(0, H + 7.0, fz);
+      group.add(funnel);
+      smokeStacks.push(new THREE.Vector3(0, H + 14.2, fz - 1.0));
+    }
+
+    const supplyMat = new THREE.MeshStandardMaterial({ color: '#4c5b46', roughness: 0.8 });
+    for (const hz of [38, 24, -26, -42]) {
+      const cargo = new THREE.Mesh(new THREE.BoxGeometry(10.4, 2.8, 9.5), supplyMat);
+      cargo.position.set(0, H + 1.4, hz);
+      group.add(cargo);
+    }
+
+    const craneFore = createCargoDerrick(13.5);
+    craneFore.position.set(0, H, 31);
+    group.add(craneFore);
+
+    const craneAft = createCargoDerrick(13.0);
+    craneAft.rotation.y = Math.PI;
+    craneAft.position.set(0, H, -34);
+    group.add(craneAft);
+
+    for (let sx of [-1, 1]) {
+      for (const lz of [6, -6]) {
+        const lb = createLifeboatWithDavits(0.95);
+        lb.position.set(sx * 7.8, H + 3.6, lz);
+        group.add(lb);
+      }
+    }
+
+    const { mast, radarSpinner } = createRadarMast(10.5, '#7f8c8d');
+    mast.position.set(0, H + 9.8, 8.0);
+    group.add(mast);
+    spinners.push(radarSpinner);
   }
 
   // Wrapper entity tracking physics, damage, fire attachments, and sinking animation
@@ -1047,13 +1303,16 @@ export function createShipEntity(classKey, customName = null) {
 
       // Damaged ships lose propulsion proportionally; sinking ships coast to a halt
       const hpRatio = Math.max(0, this.hp / this.maxHp);
+      const speedMult = this.aiSpeedMult || 1.0;
       const desiredSpeed = this.sinking
         ? 0
-        : this.speedMs * (0.35 + 0.65 * hpRatio);
-      this.currentSpeedMs = THREE.MathUtils.lerp(this.currentSpeedMs, desiredSpeed, dt * 0.5);
+        : this.speedMs * speedMult * (0.35 + 0.65 * hpRatio);
+      this.currentSpeedMs = THREE.MathUtils.lerp(this.currentSpeedMs, desiredSpeed, dt * 0.65);
 
-      // Gentle patrol heading drift when healthy
-      this.heading += this.turnRate * dt * (this.sinking ? 0.1 : 1.0);
+      // Gentle patrol heading drift when healthy (unless actively steered by Destroyer AI)
+      if (!this.aiControlled) {
+        this.heading += this.turnRate * dt * (this.sinking ? 0.1 : 1.0);
+      }
 
       // Advance world position along heading (0 rad = +Z, +PI/2 = +X)
       const fwdX = Math.sin(this.heading);

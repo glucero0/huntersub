@@ -11,7 +11,138 @@
       <canvas id="game-canvas"></canvas>
 
       <!-- Dynamic 3D-projected On-Screen Ship Contact Markers & Lead Indicator -->
-      <div id="world-markers"></div>
+      <div id="world-markers" class="hidden"></div>
+
+      <!-- Hull Damage Concussion Vignette Flash -->
+      <div id="damage-flash"></div>
+
+      <!-- ESCAPE QUIT / RESTART TO START SCREEN CONFIRMATION MODAL -->
+      <div id="quit-confirm-overlay" class="screen-overlay quit-modal-backdrop hidden">
+        <div class="quit-confirm-box" role="dialog" aria-modal="true" aria-labelledby="quit-confirm-title">
+          <div class="quit-eyebrow">CONFIRM ABORT PATROL</div>
+          <div class="quit-title" id="quit-confirm-title">Restart to Start Screen?</div>
+          <p class="quit-sub">Do you want to quit the current game and return to the start screen?</p>
+          <div class="overlay-btn-row">
+            <button type="button" id="quit-yes-btn" class="tactical-btn danger">Yes</button>
+            <button type="button" id="quit-no-btn" class="tactical-btn primary">No</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TITLE SCREEN -->
+      <div id="title-screen" class="screen-overlay">
+        <div class="title-card">
+          <div class="title-sonar-ring"></div>
+          <div class="title-eyebrow">PERISCOPE TACTICAL COMMAND</div>
+          <h1 class="title-main">Sub Hunter <span class="title-author">by Gary Lucero</span></h1>
+          <div class="title-divider"></div>
+          <p class="title-prompt">Press any key or click to start</p>
+        </div>
+      </div>
+
+      <!-- SCENARIO CONFIGURATION WIZARD SCREEN -->
+      <div id="scenario-screen" class="screen-overlay hidden">
+        <div class="scenario-card">
+          <div class="scenario-top-bar">
+            <span class="scenario-badge">PATROL ORDERS // SCENARIO BRIEFING</span>
+            <span class="scenario-step-indicator" id="scenario-step-label">STEP 1 OF 3</span>
+          </div>
+
+          <!-- STEP 1: Category Drop-Down -->
+          <div id="scenario-step-1" class="scenario-step">
+            <h2 class="scenario-heading">Select Target Category</h2>
+            <p class="scenario-sub">Choose the shipping classification operating in your patrol sector:</p>
+
+            <div class="field-group">
+              <label class="field-label" for="scenario-category">SHIPPING CATEGORY</label>
+              <div class="select-wrap">
+                <select id="scenario-category" class="tactical-select">
+                  <option value="Civilian">Civilian</option>
+                  <option value="Transport">Transport</option>
+                  <option value="Military">Military</option>
+                  <option value="Mixed">Mixed</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="intel-box" id="category-intel-desc">
+              Passenger liners, coastal ferries, and fishing trawlers crossing open sea lanes.
+            </div>
+
+            <div class="scenario-actions right-only">
+              <button type="button" id="step1-next-btn" class="tactical-btn primary">Next</button>
+            </div>
+          </div>
+
+          <!-- STEP 2: Ship Selector (Checkboxes) -->
+          <div id="scenario-step-2" class="scenario-step hidden">
+            <div class="step-title-row">
+              <div>
+                <h2 class="scenario-heading">Select Target Ships</h2>
+                <p class="scenario-sub" id="step2-category-subtitle">Select one or more vessels to encounter on patrol:</p>
+              </div>
+              <div class="quick-select-btns">
+                <button type="button" id="ships-select-all" class="mini-btn">Select All</button>
+                <button type="button" id="ships-clear-all" class="mini-btn">Clear</button>
+              </div>
+            </div>
+
+            <div id="ship-checkbox-list" class="ship-checkbox-list"></div>
+
+            <div class="selection-hint" id="ship-selection-hint">Select at least one ship to proceed.</div>
+
+            <div class="scenario-actions">
+              <button type="button" id="step2-back-btn" class="tactical-btn">Back</button>
+              <button type="button" id="step2-next-btn" class="tactical-btn primary" disabled>Next</button>
+            </div>
+          </div>
+
+          <!-- STEP 3: Difficulty Slider (Destroyer Density & Deadliness) -->
+          <div id="scenario-step-3" class="scenario-step hidden">
+            <h2 class="scenario-heading">Destroyer Threat &amp; Difficulty</h2>
+            <p class="scenario-sub">Adjust enemy destroyer patrol density and anti-submarine deadliness:</p>
+
+            <div class="slider-block">
+              <div class="slider-end-labels">
+                <span>PASSIVE ESCORTS</span>
+                <span>BALANCED PATROL</span>
+                <span>MAXIMUM LETHALITY</span>
+              </div>
+              <input
+                type="range"
+                id="difficulty-slider"
+                class="tactical-slider"
+                min="0"
+                max="100"
+                value="50"
+                step="1"
+              />
+              <div class="threat-metrics-row">
+                <div class="threat-metric">
+                  <span class="tm-label">DESTROYER DENSITY</span>
+                  <span class="tm-val" id="diff-density-val">MODERATE (2 ESCORTS)</span>
+                </div>
+                <div class="threat-metric">
+                  <span class="tm-label">DEADLINESS</span>
+                  <span class="tm-val" id="diff-deadliness-val">STANDARD ASDIC &amp; CHARGES</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="difficulty-effect-box" id="difficulty-message-box">
+              <div class="effect-label">TACTICAL IMPACT</div>
+              <p id="difficulty-message">
+                Balanced destroyer patrols. Escorts actively ping sonar and drop depth charges, but deep evasive maneuvers can shake them.
+              </p>
+            </div>
+
+            <div class="scenario-actions">
+              <button type="button" id="step3-back-btn" class="tactical-btn">Back</button>
+              <button type="button" id="step3-next-btn" class="tactical-btn primary">Next</button>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <!-- Periscope Optical Mask, Vignette, Scanlines & Stadia Reticle -->
       <div id="periscope-optics">
@@ -68,7 +199,7 @@
       </div>
 
       <!-- Tactical Periscope HUD Layer -->
-      <div id="hud">
+      <div id="hud" class="hidden">
         <!-- Top Compass Bearing Tape -->
         <div class="top-bar">
           <div class="compass-housing">
@@ -102,6 +233,14 @@
             <div class="stat-cell">
               <span class="stat-label">OPTICS ZOOM</span>
               <span class="stat-value accent" id="hud-zoom">1.0x WIDE</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">SUB HULL</span>
+              <span class="stat-value" id="hud-sub-hull">100%</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">ASW THREAT</span>
+              <span class="stat-value" id="hud-threat-status">CLEAR</span>
             </div>
           </div>
         </div>
@@ -177,6 +316,10 @@
                 </div>
                 <div class="depth-digital" id="submerged-depth-val">200 FT</div>
                 <div class="depth-state-tag" id="submerged-depth-tag">SUBMERGED</div>
+                <div class="submerged-hull-readout">
+                  <span class="sh-label">HULL</span>
+                  <span class="sh-val" id="submerged-hull-val">100%</span>
+                </div>
               </div>
             </div>
             <div class="submerged-footer">
@@ -191,6 +334,33 @@
           <div class="pause-box">
             <div class="pause-title">TACTICAL PAUSE</div>
             <div class="pause-sub">PRESS <kbd>SPACE</kbd> TO RESUME PATROL</div>
+            <div class="overlay-btn-row">
+              <button type="button" id="pause-resume-btn" class="tactical-btn primary">Resume</button>
+              <button type="button" id="pause-scenario-btn" class="tactical-btn">New Scenario</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Submarine Destroyed / Game Over Overlay -->
+        <div id="gameover-overlay" class="hidden">
+          <div class="gameover-box">
+            <div class="gameover-eyebrow">PRESSURE HULL BREACHED</div>
+            <div class="gameover-title">SUBMARINE DESTROYED</div>
+            <p class="gameover-cause" id="gameover-cause">Sunk by enemy destroyer depth-charge barrage.</p>
+            <div class="gameover-stats">
+              <div class="go-stat">
+                <span>SHIPS SUNK</span>
+                <strong id="go-ships-sunk">0</strong>
+              </div>
+              <div class="go-stat">
+                <span>TONNAGE SUNK</span>
+                <strong id="go-tonnage-sunk">0 t</strong>
+              </div>
+            </div>
+            <div class="overlay-btn-row">
+              <button type="button" id="go-retry-btn" class="tactical-btn primary">Retry Patrol</button>
+              <button type="button" id="go-scenario-btn" class="tactical-btn">Change Scenario</button>
+            </div>
           </div>
         </div>
 
@@ -257,6 +427,7 @@
           <div class="ctrl-line"><kbd>▼</kbd><kbd>▲</kbd><span>Dive (200 ft) / Periscope Depth</span></div>
           <div class="ctrl-line"><kbd>ENTER</kbd><span>Fire Torpedo (Straight Ahead)</span></div>
           <div class="ctrl-line"><kbd>SPACE</kbd><span>Pause / Resume Game</span></div>
+          <div class="ctrl-line"><kbd>ESC</kbd><span>Quit to Start Screen</span></div>
           <div class="ctrl-line"><kbd>Z</kbd> / <kbd>WHEEL</kbd><span>Periscope Zoom (1x / 2.5x / 5x)</span></div>
           <div class="ctrl-line"><kbd>◀</kbd><kbd>▶</kbd> / <kbd>DRAG</kbd><span>Pan Periscope (<kbd>C</kbd> Center)</span></div>
         </div>

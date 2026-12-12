@@ -1,19 +1,38 @@
 # Sub Hunter — Periscope Tactical Command
 
-A first-person 3D submarine naval combat game built for the browser. Command a submerged attack submarine strictly from the periscope viewpoint: scan the horizon and hydrophone plot for distant shipping, maneuver into firing position, launch torpedoes, and watch surface vessels take hull damage, catch fire, and sink—culminating in catastrophic cargo-bunker explosions on Heavy Oil Tankers.
+A first-person 3D submarine naval combat game built for the browser. Command a submerged attack submarine strictly from the periscope viewpoint: scan the horizon and hydrophone plot for distant shipping, maneuver into firing position, launch torpedoes, and watch surface vessels take hull damage, catch fire, and sink—culminating in catastrophic cargo-bunker explosions on Heavy Oil Tankers. Sub Hunter is not a strict simulation. It is a homage to the original Silent Service from Microprose, built to provide a fun and entertaining experience.
+
+This is a work in progress! Use at your own risk! 
+
 
 ## Gameplay & Features
 
-- **Authentic Periscope Optics & HUD:**
+- **Title Screen & 3-Step Scenario Configurator:**
+  - Launches on the **Sub Hunter by Gary Lucero** title screen over a live 3D ocean viewport (*press any key or click to start*).
+  - **Step 1 — Category Selector:** Choose from `Civilian`, `Transport`, `Military`, or `Mixed` theater operations.
+  - **Step 2 — Target Ship Selector:** Pick one or more specific ship classes from the chosen category (or from all 9 classes in `Mixed`) using checkboxes with quick `Select All` / `Clear` helpers.
+  - **Step 3 — Destroyer Threat & Difficulty Slider:** Adjusts enemy destroyer patrol density (`1` to `4` escort/hunter-killer warships) and ASW deadliness, displaying live tactical impact briefings—ranging from *"Once you submerge, destroyers will abandon the search."* at minimum difficulty to *"Destroyers will relentlessly pursue you until you are dead."* at maximum lethality.
+- **Authentic Periscope Optics, Deep-Dive Plot & HUD:**
   - Circular optical viewport with stadia rangefinder reticle, sliding compass bearing tape, and 3-stage magnification (`1.0x WIDE`, `2.5x MED`, `5.0x TELE`).
   - **Optical Target Telemetry:** Aiming near a vessel displays its name, ship class, category, live range (`m`), dimensions/displacement, speed/course, fire-control lead indicator, and hull integrity.
-  - **North-Up Hydrophone & Surface Plot:** `2.8 km` tactical sonar/surface radar displaying your submarine's live heading, periscope viewing cone, active torpedoes, and distant contacts across open ocean.
-- **5 Detailed Procedural 3D Ship Classes:**
-  - **Patrol Corvette** (`48m` | `950t` | 1 hit) — Fast coastal warship escort.
-  - **Cargo Freighter** (`114m` | `7,400t` | 2 hits) — Midship bridge, cargo hatches, deck containers, and derrick cranes.
-  - **Fleet Destroyer** (`128m` | `2,650t` | 2 hits) — Superfiring twin-gun turrets, torpedo banks, twin funnels, and tripod radar mast.
-  - **Heavy Oil Tanker** (`172m` | `18,500t` | 3 hits) — Aft multi-tier bridge house, elevated catwalk, crude-oil pipelines, and volatile cargo bunkers that cook off and detonate in a massive mushroom-cloud explosion after heavy damage.
-  - **Dreadnought Battleship** (`220m` | `42,000t` | 4 hits) — Armored capital ship with four triple-barrel main battery turrets, secondary batteries, and pagoda superstructure.
+  - **North-Up Hydrophone & Surface Plot (`45 ft` & `200 ft`):** `2.8 km` tactical sonar/surface scope displaying your submarine's live heading, periscope viewing cone, active torpedoes, distant contacts, hostile ASDIC sonar pulses, `[PURSUING]` / `[SEARCHING]` destroyer tags, and depth-charge shockwave rings. Diving to `200 ft` switches to a full-center tactical hydrophone station with a live depth & pressure-hull gauge.
+- **9 Detailed Procedural 3D Ship Classes (Across 3 Categories):**
+  - **Civilian:**
+    - **Coastal Fishing Trawler** (`54m` | `1,250t` | `12 kts` | 1 hit) — Forward wheelhouse, winch drum, and stern A-frame trawl gantry.
+    - **Passenger Steam Ferry** (`92m` | `4,600t` | `15 kts` | 2 hits) — Twin-deck white passenger promenades, twin funnels, and lifeboat davits.
+    - **Grand Ocean Liner** (`196m` | `28,500t` | `19 kts` | 3 hits) — Three-tier promenade superstructure, three raked buff/black funnels, and full boat-deck lifeboat rows.
+  - **Transport:**
+    - **Cargo Freighter** (`114m` | `7,400t` | `11 kts` | 2 hits) — Midship bridge, cargo hatches, deck containers, and derrick cranes.
+    - **Naval Supply Transport** (`146m` | `12,800t` | `14 kts` | 3 hits) — Heavy liberty/victory transport with twin stacks, kingpost cranes, and deck supply cargo.
+    - **Heavy Oil Tanker** (`172m` | `18,500t` | `9.5 kts` | 3 hits) — Aft multi-tier bridge house, elevated catwalk, crude-oil pipelines, and volatile cargo bunkers that cook off and detonate in a massive mushroom-cloud explosion after heavy damage.
+  - **Military:**
+    - **Patrol Corvette** (`48m` | `950t` | `19 kts` | 1 hit) — Fast coastal warship escort with fore deck gun and depth-charge racks.
+    - **Fleet Destroyer** (`128m` | `2,650t` | `22+ kts` | 2 hits) — Superfiring twin-gun turrets, torpedo banks, twin funnels, tripod radar mast, and active anti-submarine AI.
+    - **Dreadnought Battleship** (`220m` | `42,000t` | `16 kts` | 4 hits) — Armored capital warship with four triple-barrel main battery turrets, secondary batteries, and pagoda superstructure.
+- **Enemy Destroyer ASW Combat & Submarine Survival:**
+  - Patrolling **Fleet Destroyers** spot exposed periscopes, react to torpedo launches/detonations, and track propeller noise underwater using audible hostile ASDIC sonar pings.
+  - Alerted destroyers shell your periscope with main battery gunfire at medium range and charge in to drop multi-charge depth-charge patterns at close range.
+  - Submarine **Hull Integrity (`100%`)** and **ASW Threat Status** (`CLEAR` / `SONAR SEARCH` / `PURSUED!`) are tracked live on the HUD, with retry and scenario-reconfiguration options on pause or destruction.
 - **Torpedo Combat, Damage & Sinking Physics:**
   - 4 torpedo tubes with individual reload timers; torpedoes launch straight down the periscope optical line leaving a foamy surface cavitation trail.
   - Impacts create water geyser plumes, shockwave rings, flying debris, and persistent 3D scorched hull breaches that burn with flames and rising oil-smoke columns as damaged vessels list and sink.
@@ -27,18 +46,19 @@ A first-person 3D submarine naval combat game built for the browser. Command a s
 | `A` / `D` | Turn Submarine Left / Right |
 | `↓` / `↑` (`Down` / `Up` Arrow) | Dive to `200 ft` (Full-Screen Hydrophone & Surface Plot) / Return to Periscope Depth (`45 ft`) |
 | `Enter` | Fire Torpedo (straight ahead along periscope crosshairs) |
-| `Space` | Tactical Pause / Resume |
+| `Space` | Tactical Pause / Resume (with option to launch a `New Scenario`) |
+| `Esc` | Confirm Quit / Restart to Start Screen (`Yes` / `Y` quits to title screen; `No` / `N` / `Esc` resumes scenario) |
 | `Z` / Mouse Wheel | Cycle Periscope Optical Zoom (`1.0x` / `2.5x` / `5.0x`) |
 | `←` / `→` or Mouse Drag | Pan Periscope Independently (`C` to re-center on bow) |
 | `P` | Manual Sonar Ping |
 
 ## Tech Stack
 
-- **Vite 6** — Dev server and production ES module bundler
-- **Vanilla JavaScript (ES Modules)** — Core game loop, physics, collision detection, and AI patrol logic
+- **Vite** — Dev server and production ES module bundler
+- **Vanilla JavaScript (ES Modules)** — Core game loop, physics, collision detection, scenario configurator, and Destroyer ASW AI
 - **Three.js (WebGL) & Custom GLSL Shaders** — Multi-wave ocean surface shader with CPU-matched buoyancy, atmospheric sky/cloud dome, procedural lofted `BufferGeometry` ship hulls, and `CanvasTexture` steel plating, decks, portholes, and hull numbers
-- **HTML5 / CSS3 / SVG / 2D Canvas** — Periscope stadia reticle, telemetry panels, compass strip, and North-Up radar plot
-- **Web Audio API** — 100% procedural real-time synthesized audio (engine rumble, sonar pings, pneumatic torpedo launches, hull groans, and multi-layered explosions)
+- **HTML5 / CSS3 / SVG / 2D Canvas** — Title & scenario wizard overlays, periscope stadia reticle, telemetry panels, compass strip, and North-Up hydrophone/radar plots
+- **Web Audio API** — 100% procedural real-time synthesized audio (engine rumble, friendly & hostile ASDIC sonar pings, ballast dive alarms, pneumatic torpedo launches, shell splashes, underwater depth-charge blasts, hull groans, and multi-layered explosions)
 
 ## Getting Started
 
