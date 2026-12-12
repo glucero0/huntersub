@@ -613,7 +613,7 @@ function quitToTitleScreen() {
   sound.updateSubMovement(0);
 
   clearWorldEntities();
-  logContainer.innerHTML = '';
+  logContainer.replaceChildren();
   sub.damageFlash = 0;
   document.getElementById('damage-flash').style.opacity = '0';
 
@@ -661,7 +661,7 @@ function updateShipSelectionState() {
 function populateShipCheckboxList(category) {
   const availableShips = getShipsForCategory(category);
   const prevSet = new Set(scenarioConfig.selectedShips);
-  shipListEl.innerHTML = '';
+  shipListEl.replaceChildren();
 
   document.getElementById('step2-category-subtitle').textContent =
     category === 'Mixed'
@@ -800,7 +800,7 @@ document.getElementById('quit-no-btn').addEventListener('click', () => {
 
 function startScenarioPatrol() {
   clearWorldEntities();
-  logContainer.innerHTML = '';
+  logContainer.replaceChildren();
 
   // Reset Submarine State
   sub.pos.set(0, 0, 0);
