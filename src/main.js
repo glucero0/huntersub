@@ -36,6 +36,77 @@ const env = createEnvironment(scene);
 const effects = new EffectsManager(scene, sound);
 
 let isPaused = false;
+let isQuitConfirmOpen = false;
+let wasPausedBeforeQuit = false;
+let gamePhase = 'TITLE'; // 'TITLE' | 'SCENARIO' | 'PLAYING' | 'GAMEOVER'
+
+// --- Scenario Configuration State ---
+const scenarioConfig = {
+  category: 'Civilian',
+  selectedShips: [],
+  difficulty: 50, // 0..100 (defaults to middle = 50)
+};
+
+const CATEGORY_DESCRIPTIONS = {
+  Civilian:
+    'Unarmed civilian shipping lanes: Grand Ocean Liners, Passenger Steam Ferries, and Coastal Fishing Trawlers.',
+  Transport:
+    'Strategic merchant supply convoys: Cargo Freighters, Naval Supply Transports, and volatile Heavy Oil Tankers.',
+  Military:
+    'Armored naval task forces: fast Patrol Corvettes, Fleet Destroyers, and towering Dreadnought Battleships.',
+  Mixed:
+    'Full theater operations: choose freely from all Civilian, Transport, and Military surface vessels.',
+};
+
+function getDifficultyProfile(val) {
+  const v = Number(val);
+  if (v <= 12) {
+    return {
+      escortCount: 1,
+      densityLabel: 'MINIMAL (1 CAUTIOUS ESCORT)',
+      deadlinessLabel: 'VERY LOW — ABANDONS ON DIVE',
+      boxClass: 'extreme-low',
+      message: 'Once you submerge, destroyers will abandon the search.',
+    };
+  }
+  if (v <= 37) {
+    return {
+      escortCount: 1,
+      densityLabel: 'LIGHT (1 PATROL DESTROYER)',
+      deadlinessLabel: 'LOW — BRIEF SONAR SEARCH',
+      boxClass: '',
+      message:
+        'Light destroyer patrols. Submerging quickly breaks their sonar lock after a brief search.',
+    };
+  }
+  if (v <= 62) {
+    return {
+      escortCount: 2,
+      densityLabel: 'MODERATE (2 ESCORT DESTROYERS)',
+      deadlinessLabel: 'STANDARD ASDIC & CHARGES',
+      boxClass: '',
+      message:
+        'Balanced destroyer patrols. Escorts actively ping sonar and drop depth charges, but deep evasive maneuvers can shake them.',
+    };
+  }
+  if (v <= 87) {
+    return {
+      escortCount: 3,
+      densityLabel: 'HEAVY (3 HUNTER-KILLERS)',
+      deadlinessLabel: 'HIGH — PERSISTENT DEEP SONAR',
+      boxClass: '',
+      message:
+        'Heavy hunter-killer destroyer screens. Fast, accurate depth-charge barrages and persistent sonar tracking even at 200 ft.',
+    };
+  }
+  return {
+    escortCount: 4,
+    densityLabel: 'WOLFPACK (4 HUNTER-KILLERS)',
+    deadlinessLabel: 'LETHAL — RELENTLESS PURSUIT',
+    boxClass: 'extreme-high',
+    message: 'Destroyers will relentlessly pursue you until you are dead.',
+  };
+}
 
 const PERISCOPE_DEPTH_FT = 45;
 const DIVE_DEPTH_FT = 200;
@@ -60,6 +131,9 @@ const sub = {
   zoomIdx: 0,
   currentFov: BASE_FOV,
   shakeIntensity: 0,
+  hull: 100,
+  maxHull: 100,
+  damageFlash: 0,
   tubes: [
     { ready: true, cooldown: 0, reloadTime: 7.5 },
     { ready: true, cooldown: 0, reloadTime: 7.5 },
@@ -78,6 +152,39 @@ let lastMouseY = 0;
 
 window.addEventListener('keydown', (e) => {
   sound.init();
+
+  if (gamePhase === 'TITLE') {
+    if (!e.repeat) {
+      e.preventDefault();
+      openScenarioScreen(1);
+    }
+    return;
+  }
+
+  // Handle Escape confirmation dialog when in an active game (or game over)
+  if (isQuitConfirmOpen) {
+    if (!e.repeat) {
+      if (e.code === 'Escape' || e.code === 'KeyN') {
+        e.preventDefault();
+        closeQuitConfirm();
+      } else if (e.code === 'KeyY') {
+        e.preventDefault();
+        quitToTitleScreen();
+      }
+    }
+    return;
+  }
+
+  if ((gamePhase === 'PLAYING' || gamePhase === 'GAMEOVER') && e.code === 'Escape') {
+    if (!e.repeat) {
+      e.preventDefault();
+      openQuitConfirm();
+    }
+    return;
+  }
+
+  if (gamePhase !== 'PLAYING') return;
+
   const code = e.code;
   keys.add(code);
 
@@ -152,6 +259,7 @@ window.addEventListener('keyup', (e) => {
 
 canvas.addEventListener('mousedown', (e) => {
   sound.init();
+  if (gamePhase !== 'PLAYING' || isQuitConfirmOpen) return;
   if (e.button === 0) {
     isDragging = true;
     lastMouseX = e.clientX;
@@ -160,7 +268,7 @@ canvas.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
-  if (!isDragging || isPaused || sub.isSubmergedView) return;
+  if (gamePhase !== 'PLAYING' || !isDragging || isPaused || isQuitConfirmOpen || sub.isSubmergedView) return;
   const dx = e.clientX - lastMouseX;
   const dy = e.clientY - lastMouseY;
   lastMouseX = e.clientX;
@@ -178,8 +286,8 @@ window.addEventListener('mouseup', () => {
 window.addEventListener(
   'wheel',
   (e) => {
+    if (gamePhase !== 'PLAYING' || isPaused || isQuitConfirmOpen || sub.isSubmergedView) return;
     sound.init();
-    if (isPaused || sub.isSubmergedView) return;
     if (e.deltaY < 0) {
       cycleZoom(1);
     } else if (e.deltaY > 0) {
@@ -204,16 +312,36 @@ function formatDeg(deg) {
   return `${Math.round(deg) % 360}`.padStart(3, '0') + '°';
 }
 
-// --- Fleet Spawning & Management ---
+// --- Fleet Spawning, Scenario Wizard & Destroyer ASW Combat ---
 const ships = [];
 const torpedoes = [];
+const pendingDepthCharges = [];
+const pendingShells = [];
+const radarBlasts = [];
 let lockedShip = null;
 
-function addShip(classKey, x, z, headingRad, turnRate = 0) {
+function initDestroyerAI(ship) {
+  const relentless = scenarioConfig.difficulty >= 88;
+  ship.aiControlled = true;
+  ship.aiState = relentless ? 'PURSUE' : 'PATROL';
+  ship.aiSpeedMult = relentless ? 1.32 : 0.94;
+  ship.lastKnownSubPos = sub.pos.clone();
+  ship.searchTimer = relentless ? Infinity : 0;
+  ship.attackCooldown = 3.5 + Math.random() * 2.5;
+  ship.asdicTimer = 1.2 + Math.random() * 2.2;
+  ship.patrolTurnTimer = 4 + Math.random() * 5;
+  ship.desiredHeading = ship.heading;
+}
+
+function addShip(classKey, x, z, headingRad, turnRate = 0, role = 'QUARRY') {
   const ship = createShipEntity(classKey);
   ship.mesh.position.set(x, 0, z);
   ship.heading = headingRad;
   ship.turnRate = turnRate;
+  ship.role = role; // 'QUARRY' | 'ESCORT'
+  if (classKey === 'DESTROYER') {
+    initDestroyerAI(ship);
+  }
   scene.add(ship.mesh);
 
   // Create persistent DOM marker elements via safe textContent nodes
@@ -244,34 +372,95 @@ leadEl.className = 'lead-pip';
 leadEl.style.display = 'none';
 document.getElementById('world-markers').appendChild(leadEl);
 
-const MAX_ACTIVE_SHIPS = 2;
+const MAX_QUARRY_SHIPS = 2;
 
-function spawnInitialFleet() {
-  // Sparse open-ocean patrol: start with a Heavy Oil Tanker ahead (~620m) + 1 distant contact (~2 km away)
-  addShip('TANKER', 55, 620, -Math.PI * 0.46, -0.002);
-
-  // Second ship far off on a flank bearing (~1.95 km away) so the sub must travel to hunt it
-  const otherClasses = Object.keys(SHIP_CLASSES).filter((k) => k !== 'TANKER');
-  const secondClass = otherClasses[Math.floor(Math.random() * otherClasses.length)];
-  const flankAngle = (Math.random() < 0.5 ? 1 : -1) * (1.25 + Math.random() * 0.85);
-  const flankDist = 1850 + Math.random() * 450;
-  addShip(
-    secondClass,
-    Math.sin(flankAngle) * flankDist,
-    Math.cos(flankAngle) * flankDist,
-    flankAngle + Math.PI * 0.55,
-    0.002
-  );
+function getSelectedQuarryPool() {
+  if (scenarioConfig.selectedShips.length > 0) {
+    return scenarioConfig.selectedShips;
+  }
+  return Object.keys(SHIP_CLASSES);
 }
 
-function spawnReplacementShip() {
-  const keysList = Object.keys(SHIP_CLASSES);
-  const activeIds = new Set(ships.filter((s) => !s.sunk).map((s) => s.spec.id));
-  const candidates = keysList.filter((k) => !activeIds.has(k));
-  const pool = candidates.length > 0 ? candidates : keysList;
-  const chosenClass = pool[Math.floor(Math.random() * pool.length)];
+function clearWorldEntities() {
+  for (const s of ships) {
+    scene.remove(s.mesh);
+    if (s.markerEl) s.markerEl.remove();
+  }
+  ships.length = 0;
 
-  // Spawn far out (1.65 km - 2.45 km) across a wide patrol sector, well separated from existing contacts
+  for (const t of torpedoes) {
+    scene.remove(t.mesh);
+  }
+  torpedoes.length = 0;
+
+  pendingDepthCharges.length = 0;
+  pendingShells.length = 0;
+  radarBlasts.length = 0;
+  lockedShip = null;
+  leadEl.style.display = 'none';
+}
+
+function spawnInitialFleet() {
+  const pool = getSelectedQuarryPool();
+  const onlyDestroyersSelected = pool.length === 1 && pool[0] === 'DESTROYER';
+  const diffProfile = getDifficultyProfile(scenarioConfig.difficulty);
+
+  // 1. Spawn primary quarry vessel ahead in periscope sector (~650m)
+  const firstClass = pool[Math.floor(Math.random() * pool.length)];
+  addShip(
+    firstClass,
+    65 + (Math.random() - 0.5) * 80,
+    660 + Math.random() * 110,
+    -Math.PI * 0.44,
+    -0.0018,
+    'QUARRY'
+  );
+
+  // 2. Spawn second quarry vessel further out on a flank bearing (~1.75 km - 2.15 km)
+  if (!onlyDestroyersSelected) {
+    const otherChoices = pool.filter((k) => k !== firstClass);
+    const secondPool = otherChoices.length > 0 ? otherChoices : pool;
+    const secondClass = secondPool[Math.floor(Math.random() * secondPool.length)];
+    const flankAngle = (Math.random() < 0.5 ? 1 : -1) * (0.95 + Math.random() * 0.85);
+    const flankDist = 1720 + Math.random() * 420;
+    addShip(
+      secondClass,
+      Math.sin(flankAngle) * flankDist,
+      Math.cos(flankAngle) * flankDist,
+      flankAngle + Math.PI * 0.55,
+      0.0018,
+      'QUARRY'
+    );
+  }
+
+  // 3. Spawn Escort / Hunter Destroyers scaled by Difficulty Slider's Destroyer Density
+  const currentDestroyerCount = ships.filter((s) => s.spec.id === 'DESTROYER').length;
+  const targetEscorts = Math.max(0, diffProfile.escortCount - (onlyDestroyersSelected ? currentDestroyerCount : 0));
+
+  for (let i = 0; i < targetEscorts; i++) {
+    const sectorAngle =
+      ((i + 0.5) / Math.max(1, targetEscorts)) * Math.PI * 1.5 -
+      Math.PI * 0.75 +
+      (Math.random() - 0.5) * 0.35;
+    // Closer & more menacing as difficulty increases
+    const diffNorm = scenarioConfig.difficulty / 100;
+    const baseDist = THREE.MathUtils.lerp(1680, 1080, diffNorm) + i * 240;
+    const dx = Math.sin(sectorAngle) * baseDist;
+    const dz = Math.cos(sectorAngle) * baseDist;
+    const patrolHdg = sectorAngle + Math.PI + (i % 2 === 0 ? 0.42 : -0.42);
+    addShip('DESTROYER', dx, dz, patrolHdg, 0, 'ESCORT');
+  }
+}
+
+function spawnReplacementQuarryShip() {
+  const pool = getSelectedQuarryPool();
+  const activeIds = new Set(
+    ships.filter((s) => !s.sunk && s.role === 'QUARRY').map((s) => s.spec.id)
+  );
+  const candidates = pool.filter((k) => !activeIds.has(k));
+  const pickPool = candidates.length > 0 ? candidates : pool;
+  const chosenClass = pickPool[Math.floor(Math.random() * pickPool.length)];
+
   let sx = 0;
   let sz = 0;
   let spawnAngle = 0;
@@ -279,21 +468,20 @@ function spawnReplacementShip() {
 
   for (let attempt = 0; attempt < 8; attempt++) {
     spawnAngle = sub.heading + (Math.random() - 0.5) * Math.PI * 1.7;
-    dist = 1650 + Math.random() * 800;
+    dist = 1650 + Math.random() * 750;
     sx = sub.pos.x + Math.sin(spawnAngle) * dist;
     sz = sub.pos.z + Math.cos(spawnAngle) * dist;
 
     const tooClose = ships.some(
-      (other) => !other.sunk && Math.hypot(other.mesh.position.x - sx, other.mesh.position.z - sz) < 1300
+      (other) => !other.sunk && Math.hypot(other.mesh.position.x - sx, other.mesh.position.z - sz) < 1150
     );
     if (!tooClose) break;
   }
 
-  // Course roughly crossing orangled gently inward toward the patrol area
   const crossDir = Math.random() < 0.5 ? 1 : -1;
-  const shipHeading = spawnAngle + Math.PI + crossDir * (0.65 + Math.random() * 0.5);
+  const shipHeading = spawnAngle + Math.PI + crossDir * (0.6 + Math.random() * 0.5);
 
-  const newShip = addShip(chosenClass, sx, sz, shipHeading, (Math.random() - 0.5) * 0.003);
+  const newShip = addShip(chosenClass, sx, sz, shipHeading, (Math.random() - 0.5) * 0.003, 'QUARRY');
   const brg = formatDeg(radToCompass(spawnAngle));
   addCombatLog(
     `HYDROPHONE CONTACT: DISTANT ${newShip.spec.className.toUpperCase()} BEARING ${brg} (${Math.round(dist)}m)`
@@ -301,7 +489,22 @@ function spawnReplacementShip() {
   sound.playSonarPing();
 }
 
-spawnInitialFleet();
+function spawnReplacementEscortDestroyer() {
+  const diffNorm = scenarioConfig.difficulty / 100;
+  const spawnAngle = sub.heading + (Math.random() - 0.5) * Math.PI * 1.8;
+  const dist = THREE.MathUtils.lerp(2250, 1550, diffNorm) + Math.random() * 350;
+  const sx = sub.pos.x + Math.sin(spawnAngle) * dist;
+  const sz = sub.pos.z + Math.cos(spawnAngle) * dist;
+  const inboundHdg = spawnAngle + Math.PI + (Math.random() - 0.5) * 0.5;
+
+  const dd = addShip('DESTROYER', sx, sz, inboundHdg, 0, 'ESCORT');
+  const brg = formatDeg(radToCompass(spawnAngle));
+  addCombatLog(
+    `WARNING: ENEMY ${dd.spec.className.toUpperCase()} (${dd.name}) ENTERING SECTOR BRG ${brg}!`,
+    'hit'
+  );
+  sound.playHostileAsdicPing(dist);
+}
 
 // --- Combat Event Feed ---
 const logContainer = document.getElementById('combat-log');
@@ -325,7 +528,657 @@ function addCombatLog(text, type = 'normal') {
   }, 6500);
 }
 
-addCombatLog('PERISCOPE UP — USE W/S FOR THROTTLE & HYDROPHONE PLOT TO HUNT');
+// --- Title Screen & Scenario Screen UI Wiring ---
+const titleScreenEl = document.getElementById('title-screen');
+const scenarioScreenEl = document.getElementById('scenario-screen');
+const hudEl = document.getElementById('hud');
+const worldMarkersEl = document.getElementById('world-markers');
+const gameoverOverlayEl = document.getElementById('gameover-overlay');
+const quitConfirmOverlayEl = document.getElementById('quit-confirm-overlay');
+const step1El = document.getElementById('scenario-step-1');
+const step2El = document.getElementById('scenario-step-2');
+const step3El = document.getElementById('scenario-step-3');
+const stepLabelEl = document.getElementById('scenario-step-label');
+const categorySelectEl = document.getElementById('scenario-category');
+const categoryDescEl = document.getElementById('category-intel-desc');
+const shipListEl = document.getElementById('ship-checkbox-list');
+const shipHintEl = document.getElementById('ship-selection-hint');
+const step2NextBtn = document.getElementById('step2-next-btn');
+const diffSliderEl = document.getElementById('difficulty-slider');
+const diffMsgEl = document.getElementById('difficulty-message');
+const diffMsgBoxEl = document.getElementById('difficulty-message-box');
+const diffDensityEl = document.getElementById('diff-density-val');
+const diffDeadlinessEl = document.getElementById('diff-deadliness-val');
+
+function setScenarioStep(stepNum) {
+  stepLabelEl.textContent = `STEP ${stepNum} OF 3`;
+  step1El.classList.toggle('hidden', stepNum !== 1);
+  step2El.classList.toggle('hidden', stepNum !== 2);
+  step3El.classList.toggle('hidden', stepNum !== 3);
+}
+
+function openScenarioScreen(initialStep = 1) {
+  gamePhase = 'SCENARIO';
+  isPaused = false;
+  isQuitConfirmOpen = false;
+  keys.clear();
+  sound.updateSubMovement(0);
+
+  titleScreenEl.classList.add('hidden');
+  hudEl.classList.add('hidden');
+  worldMarkersEl.classList.add('hidden');
+  gameoverOverlayEl.classList.add('hidden');
+  quitConfirmOverlayEl.classList.add('hidden');
+  document.getElementById('pause-overlay').classList.add('hidden');
+  document.getElementById('periscope-optics').style.display = 'block';
+
+  scenarioScreenEl.classList.remove('hidden');
+  setScenarioStep(initialStep);
+}
+
+function openQuitConfirm() {
+  if (isQuitConfirmOpen) return;
+  isQuitConfirmOpen = true;
+  wasPausedBeforeQuit = isPaused;
+  isDragging = false;
+  keys.clear();
+  sound.updateSubMovement(0);
+
+  if (wasPausedBeforeQuit) {
+    document.getElementById('pause-overlay').classList.add('hidden');
+  }
+  quitConfirmOverlayEl.classList.remove('hidden');
+}
+
+function closeQuitConfirm() {
+  if (!isQuitConfirmOpen) return;
+  isQuitConfirmOpen = false;
+  quitConfirmOverlayEl.classList.add('hidden');
+
+  if (gamePhase === 'PLAYING') {
+    if (wasPausedBeforeQuit && isPaused) {
+      document.getElementById('pause-overlay').classList.remove('hidden');
+    } else {
+      sound.updateSubMovement(sub.forwardSpeed / sub.maxForwardSpeed);
+    }
+  }
+}
+
+function quitToTitleScreen() {
+  isQuitConfirmOpen = false;
+  wasPausedBeforeQuit = false;
+  isPaused = false;
+  isDragging = false;
+  keys.clear();
+  sound.updateSubMovement(0);
+
+  clearWorldEntities();
+  logContainer.innerHTML = '';
+  sub.damageFlash = 0;
+  document.getElementById('damage-flash').style.opacity = '0';
+
+  camera.fov = BASE_FOV;
+  camera.updateProjectionMatrix();
+  document.getElementById('periscope-optics').style.display = 'block';
+
+  quitConfirmOverlayEl.classList.add('hidden');
+  gameoverOverlayEl.classList.add('hidden');
+  scenarioScreenEl.classList.add('hidden');
+  document.getElementById('pause-overlay').classList.add('hidden');
+  hudEl.classList.add('hidden');
+  worldMarkersEl.classList.add('hidden');
+
+  gamePhase = 'TITLE';
+  titleScreenEl.classList.remove('hidden');
+}
+
+function getShipsForCategory(cat) {
+  const allSpecs = Object.values(SHIP_CLASSES);
+  if (cat === 'Mixed') return allSpecs;
+  return allSpecs.filter((s) => s.scenarioCategory === cat);
+}
+
+function updateShipSelectionState() {
+  const checkboxes = shipListEl.querySelectorAll('input[type="checkbox"]');
+  const selected = [];
+  checkboxes.forEach((cb) => {
+    const row = cb.closest('.ship-check-item');
+    if (row) row.classList.toggle('checked', cb.checked);
+    if (cb.checked) selected.push(cb.value);
+  });
+  scenarioConfig.selectedShips = selected;
+  step2NextBtn.disabled = selected.length === 0;
+
+  if (selected.length === 0) {
+    shipHintEl.textContent = 'Select one or more ships to continue.';
+    shipHintEl.style.color = '#ffd166';
+  } else {
+    shipHintEl.textContent = `${selected.length} ship ${selected.length === 1 ? 'class' : 'classes'} selected for patrol.`;
+    shipHintEl.style.color = '#7bffbf';
+  }
+}
+
+function populateShipCheckboxList(category) {
+  const availableShips = getShipsForCategory(category);
+  const prevSet = new Set(scenarioConfig.selectedShips);
+  shipListEl.innerHTML = '';
+
+  document.getElementById('step2-category-subtitle').textContent =
+    category === 'Mixed'
+      ? 'Mixed Theater — select one or more vessels from all categories:'
+      : `${category} Category — select one or more vessels to encounter:`;
+
+  for (const spec of availableShips) {
+    const label = document.createElement('label');
+    label.className = 'ship-check-item';
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = spec.id;
+    cb.checked = prevSet.has(spec.id);
+    cb.addEventListener('change', updateShipSelectionState);
+
+    const infoWrap = document.createElement('div');
+    infoWrap.className = 'ship-check-info';
+
+    const leftDiv = document.createElement('div');
+    const nameDiv = document.createElement('div');
+    nameDiv.className = 'ship-check-name';
+    nameDiv.textContent = spec.className;
+
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'ship-check-meta';
+    metaDiv.textContent = `${spec.length}m • ${spec.tonnage.toLocaleString()}t • ${spec.speedKts} kts • ${spec.maxHp} ${spec.maxHp === 1 ? 'Hit' : 'Hits'}`;
+    leftDiv.append(nameDiv, metaDiv);
+
+    const catPill = document.createElement('span');
+    catPill.className = `ship-cat-tag cat-${spec.scenarioCategory}`;
+    catPill.textContent = spec.scenarioCategory.toUpperCase();
+
+    infoWrap.append(leftDiv, catPill);
+    label.append(cb, infoWrap);
+    shipListEl.appendChild(label);
+  }
+
+  updateShipSelectionState();
+}
+
+function updateDifficultyUI() {
+  const val = Number(diffSliderEl.value);
+  scenarioConfig.difficulty = val;
+  const prof = getDifficultyProfile(val);
+  diffDensityEl.textContent = prof.densityLabel;
+  diffDeadlinessEl.textContent = prof.deadlinessLabel;
+  diffMsgEl.textContent = prof.message;
+  diffMsgBoxEl.className = `difficulty-effect-box ${prof.boxClass}`.trim();
+}
+
+titleScreenEl.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.init();
+  if (gamePhase === 'TITLE') {
+    openScenarioScreen(1);
+  }
+});
+
+categorySelectEl.addEventListener('change', () => {
+  scenarioConfig.category = categorySelectEl.value;
+  categoryDescEl.textContent = CATEGORY_DESCRIPTIONS[scenarioConfig.category] || '';
+});
+
+document.getElementById('step1-next-btn').addEventListener('click', () => {
+  sound.init();
+  scenarioConfig.category = categorySelectEl.value;
+  // Filter previous selection to valid ships in chosen category
+  const validIds = new Set(getShipsForCategory(scenarioConfig.category).map((s) => s.id));
+  scenarioConfig.selectedShips = scenarioConfig.selectedShips.filter((id) => validIds.has(id));
+  populateShipCheckboxList(scenarioConfig.category);
+  setScenarioStep(2);
+});
+
+document.getElementById('ships-select-all').addEventListener('click', () => {
+  shipListEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+    cb.checked = true;
+  });
+  updateShipSelectionState();
+});
+
+document.getElementById('ships-clear-all').addEventListener('click', () => {
+  shipListEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+    cb.checked = false;
+  });
+  updateShipSelectionState();
+});
+
+document.getElementById('step2-back-btn').addEventListener('click', () => {
+  setScenarioStep(1);
+});
+
+step2NextBtn.addEventListener('click', () => {
+  if (scenarioConfig.selectedShips.length === 0) return;
+  updateDifficultyUI();
+  setScenarioStep(3);
+});
+
+diffSliderEl.addEventListener('input', updateDifficultyUI);
+diffSliderEl.addEventListener('change', updateDifficultyUI);
+
+document.getElementById('step3-back-btn').addEventListener('click', () => {
+  setScenarioStep(2);
+});
+
+document.getElementById('step3-next-btn').addEventListener('click', () => {
+  sound.init();
+  startScenarioPatrol();
+});
+
+document.getElementById('pause-resume-btn').addEventListener('click', () => {
+  if (gamePhase === 'PLAYING' && isPaused) togglePause();
+});
+
+document.getElementById('pause-scenario-btn').addEventListener('click', () => {
+  clearWorldEntities();
+  openScenarioScreen(1);
+});
+
+document.getElementById('go-retry-btn').addEventListener('click', () => {
+  startScenarioPatrol();
+});
+
+document.getElementById('go-scenario-btn').addEventListener('click', () => {
+  clearWorldEntities();
+  openScenarioScreen(1);
+});
+
+document.getElementById('quit-yes-btn').addEventListener('click', () => {
+  quitToTitleScreen();
+});
+
+document.getElementById('quit-no-btn').addEventListener('click', () => {
+  closeQuitConfirm();
+});
+
+function startScenarioPatrol() {
+  clearWorldEntities();
+  logContainer.innerHTML = '';
+
+  // Reset Submarine State
+  sub.pos.set(0, 0, 0);
+  sub.heading = 0;
+  sub.periscopeOffset = 0;
+  sub.pitch = 0.01;
+  sub.depthFt = PERISCOPE_DEPTH_FT;
+  sub.targetDepthFt = PERISCOPE_DEPTH_FT;
+  sub.isSubmergedView = false;
+  sub.throttleSpeed = 0;
+  sub.stopDetentTimer = 0;
+  sub.forwardSpeed = 0;
+  sub.turnVelocity = 0;
+  sub.zoomIdx = 0;
+  camera.fov = BASE_FOV;
+  camera.updateProjectionMatrix();
+  document.getElementById('hud-zoom').textContent = ZOOM_LEVELS[0].label;
+
+  sub.shakeIntensity = 0;
+  sub.hull = 100;
+  sub.damageFlash = 0;
+  document.getElementById('damage-flash').style.opacity = '0';
+  sub.shipsSunk = 0;
+  sub.tonnageSunk = 0;
+
+  for (const t of sub.tubes) {
+    t.ready = true;
+    t.cooldown = 0;
+  }
+
+  isPaused = false;
+  isQuitConfirmOpen = false;
+  wasPausedBeforeQuit = false;
+  keys.clear();
+  gamePhase = 'PLAYING';
+  spawnCheckTimer = 6.0;
+  escortSpawnTimer = 14.0;
+
+  titleScreenEl.classList.add('hidden');
+  scenarioScreenEl.classList.add('hidden');
+  gameoverOverlayEl.classList.add('hidden');
+  quitConfirmOverlayEl.classList.add('hidden');
+  document.getElementById('pause-overlay').classList.add('hidden');
+  hudEl.classList.remove('hidden');
+  worldMarkersEl.classList.remove('hidden');
+
+  spawnInitialFleet();
+
+  const prof = getDifficultyProfile(scenarioConfig.difficulty);
+  const shipNames = scenarioConfig.selectedShips
+    .map((id) => SHIP_CLASSES[id]?.className)
+    .filter(Boolean)
+    .join(', ');
+  addCombatLog(`PATROL COMMENCED — ${scenarioConfig.category.toUpperCase()} SECTOR (${shipNames})`);
+  addCombatLog(`ASW INTEL: ${prof.message}`);
+}
+
+// Initialize Category & Difficulty UI previews
+categoryDescEl.textContent = CATEGORY_DESCRIPTIONS[categorySelectEl.value];
+updateDifficultyUI();
+
+// --- Destroyer Detection, Pursuit & Depth-Charge / Gunfire Combat ---
+function normalizeAngleRad(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function alertNearbyDestroyers(originPos, reasonText) {
+  const abandonOnSubmerge = scenarioConfig.difficulty <= 12;
+  if (abandonOnSubmerge && sub.isSubmergedView) return;
+
+  const diffNorm = scenarioConfig.difficulty / 100;
+  const alertRadius = 1150 + diffNorm * 1850;
+
+  for (const ship of ships) {
+    if (ship.sunk || ship.sinking || ship.spec.id !== 'DESTROYER') continue;
+    const d = ship.mesh.position.distanceTo(originPos);
+    if (d <= alertRadius) {
+      const wasPatrol = ship.aiState === 'PATROL';
+      ship.aiState = 'PURSUE';
+      ship.lastKnownSubPos.copy(originPos);
+      ship.searchTimer =
+        scenarioConfig.difficulty >= 88
+          ? Infinity
+          : THREE.MathUtils.lerp(7.5, 44.0, diffNorm);
+      if (wasPatrol) {
+        addCombatLog(`ALERT! ${ship.name} DETECTED ${reasonText} — CLOSING TO ATTACK!`, 'hit');
+        sound.playHostileAsdicPing(d);
+      }
+    }
+  }
+}
+
+function applySubDamage(dmg, causeDesc) {
+  if (gamePhase !== 'PLAYING') return;
+  sub.hull = Math.max(0, sub.hull - dmg);
+  sub.damageFlash = Math.min(0.95, 0.48 + dmg * 0.018);
+  sub.shakeIntensity = Math.max(sub.shakeIntensity, Math.min(2.6, 0.85 + dmg * 0.055));
+
+  if (sub.hull <= 0) {
+    triggerGameOver(`Destroyed by ${causeDesc}.`);
+  } else {
+    addCombatLog(
+      `PRESSURE HULL HIT (-${dmg}%)! INTEGRITY AT ${sub.hull}%!`,
+      'sink'
+    );
+  }
+}
+
+function triggerGameOver(causeText) {
+  gamePhase = 'GAMEOVER';
+  keys.clear();
+  sound.updateSubMovement(0);
+  sound.playCatastrophicExplosion(140);
+
+  document.getElementById('gameover-cause').textContent = causeText;
+  document.getElementById('go-ships-sunk').textContent = String(sub.shipsSunk);
+  document.getElementById('go-tonnage-sunk').textContent = `${sub.tonnageSunk.toLocaleString()} t`;
+  gameoverOverlayEl.classList.remove('hidden');
+}
+
+function updateDestroyerAI(ship, dt, time) {
+  if (ship.sunk || ship.sinking || ship.spec.id !== 'DESTROYER') return;
+
+  const diffNorm = scenarioConfig.difficulty / 100;
+  const abandonOnSubmerge = scenarioConfig.difficulty <= 12;
+  const relentless = scenarioConfig.difficulty >= 88;
+  const distToSub = sub.pos.distanceTo(ship.mesh.position);
+
+  // 1. Slider Far-Left Rule: "Once you submerge, destroyers will abandon the search"
+  if (abandonOnSubmerge && sub.isSubmergedView) {
+    if (ship.aiState !== 'PATROL') {
+      ship.aiState = 'PATROL';
+      ship.searchTimer = 0;
+      ship.aiSpeedMult = 0.9;
+      // Turn away from the submarine's last bearing
+      ship.desiredHeading = Math.atan2(
+        ship.mesh.position.x - sub.pos.x,
+        ship.mesh.position.z - sub.pos.z
+      );
+      addCombatLog(`${ship.name} LOST CONTACT ON DIVE — ABANDONING SEARCH!`);
+    }
+  } else if (relentless) {
+    // 2. Slider Far-Right Rule: "Destroyers will relentlessly pursue you until you are dead"
+    ship.aiState = 'PURSUE';
+    ship.searchTimer = Infinity;
+    ship.lastKnownSubPos.copy(sub.pos);
+  } else {
+    // 3. Dynamic Optical / Radar & ASDIC Sonar Detection scaled by difficulty
+    if (!sub.isSubmergedView) {
+      const visualRange = THREE.MathUtils.lerp(620, 1780, diffNorm);
+      if (distToSub <= visualRange) {
+        if (ship.aiState === 'PATROL') {
+          addCombatLog(`WARNING! ${ship.name} SPOTTED OUR PERISCOPE (${Math.round(distToSub)}m)!`, 'hit');
+          sound.playHostileAsdicPing(distToSub);
+        }
+        ship.aiState = 'PURSUE';
+        ship.lastKnownSubPos.copy(sub.pos);
+        ship.searchTimer = THREE.MathUtils.lerp(6.5, 42.0, diffNorm);
+      }
+    } else {
+      // Submerged at 200 ft: detection depends on noise (throttle speed), proximity & difficulty
+      const speedNoise = Math.abs(sub.forwardSpeed) / sub.maxForwardSpeed;
+      const asdicRange =
+        abandonOnSubmerge
+          ? 0
+          : THREE.MathUtils.lerp(170, 860, diffNorm) * (0.52 + 0.78 * speedNoise);
+
+      if (distToSub <= asdicRange) {
+        if (ship.aiState === 'PATROL') {
+          addCombatLog(`ASDIC CONTACT! ${ship.name} LOCKED ONTO OUR PROPELLER NOISE!`, 'hit');
+        }
+        ship.aiState = 'PURSUE';
+        ship.lastKnownSubPos.copy(sub.pos);
+        ship.searchTimer = THREE.MathUtils.lerp(7.0, 44.0, diffNorm);
+      } else if (ship.aiState === 'PURSUE') {
+        ship.aiState = 'SEARCH';
+      }
+
+      if (ship.aiState === 'SEARCH') {
+        ship.searchTimer -= dt;
+        if (ship.searchTimer <= 0) {
+          ship.aiState = 'PATROL';
+          ship.desiredHeading = Math.atan2(
+            ship.mesh.position.x - sub.pos.x,
+            ship.mesh.position.z - sub.pos.z
+          );
+          addCombatLog(`${ship.name} LOST SONAR CONTACT — ABANDONING SEARCH.`);
+        }
+      }
+    }
+  }
+
+  // Steering & Propulsion by AI State
+  let maxTurnRate = 0.24 + diffNorm * 0.24;
+  if (ship.aiState === 'PURSUE') {
+    ship.aiSpeedMult = 1.06 + diffNorm * 0.34;
+    const dx = ship.lastKnownSubPos.x - ship.mesh.position.x;
+    const dz = ship.lastKnownSubPos.z - ship.mesh.position.z;
+    ship.desiredHeading = Math.atan2(dx, dz);
+  } else if (ship.aiState === 'SEARCH') {
+    ship.aiSpeedMult = 1.0 + diffNorm * 0.16;
+    const dx = ship.lastKnownSubPos.x - ship.mesh.position.x;
+    const dz = ship.lastKnownSubPos.z - ship.mesh.position.z;
+    const distToMark = Math.hypot(dx, dz);
+    if (distToMark > 130) {
+      ship.desiredHeading = Math.atan2(dx, dz);
+    } else {
+      // Sweep circle around last datum
+      ship.desiredHeading = ship.heading + 0.45 * dt;
+    }
+  } else {
+    // PATROL: screen the sector within ~1.1 km - 2.3 km of submarine patrol area
+    ship.aiSpeedMult = 0.92;
+    maxTurnRate = 0.16;
+    ship.patrolTurnTimer -= dt;
+    if (ship.patrolTurnTimer <= 0) {
+      ship.patrolTurnTimer = 7 + Math.random() * 6;
+      if (distToSub > 2350) {
+        const toArea = Math.atan2(sub.pos.x - ship.mesh.position.x, sub.pos.z - ship.mesh.position.z);
+        ship.desiredHeading = toArea + (Math.random() - 0.5) * 0.85;
+      } else {
+        ship.desiredHeading = ship.heading + (Math.random() - 0.5) * 0.7;
+      }
+    }
+  }
+
+  const angleDiff = normalizeAngleRad(ship.desiredHeading - ship.heading);
+  ship.heading += THREE.MathUtils.clamp(angleDiff, -maxTurnRate * dt, maxTurnRate * dt);
+
+  // Active hostile ASDIC sonar ping audio & radar pulse when hunting
+  if (ship.aiState !== 'PATROL' && distToSub < 1850) {
+    ship.asdicTimer -= dt;
+    if (ship.asdicTimer <= 0) {
+      ship.asdicTimer = THREE.MathUtils.lerp(4.0, 1.85, diffNorm);
+      sound.playHostileAsdicPing(distToSub);
+      radarBlasts.push({
+        x: ship.mesh.position.x,
+        z: ship.mesh.position.z,
+        age: 0,
+        life: 1.2,
+        maxRadius: 320,
+        color: '255, 180, 70',
+      });
+    }
+  }
+
+  // Attack Runs: Depth Charges (close range) & Naval Deck Guns (surface/periscope range)
+  if (ship.aiState === 'PATROL') return;
+
+  ship.attackCooldown -= dt;
+  if (ship.attackCooldown > 0) return;
+
+  if (distToSub <= 275) {
+    // Close-in Depth-Charge Barrage!
+    ship.attackCooldown = THREE.MathUtils.lerp(10.5, 4.3, diffNorm);
+    const chargeCount = diffNorm >= 0.65 ? 3 : 2;
+    const scatter = THREE.MathUtils.lerp(105, 15, diffNorm);
+
+    addCombatLog(`DEPTH CHARGES IN THE WATER! ${ship.name} ATTACKING!`, 'sink');
+
+    for (let c = 0; c < chargeCount; c++) {
+      const targetX =
+        THREE.MathUtils.lerp(ship.mesh.position.x, sub.pos.x, 0.45 + diffNorm * 0.45) +
+        (Math.random() - 0.5) * scatter * 2;
+      const targetZ =
+        THREE.MathUtils.lerp(ship.mesh.position.z, sub.pos.z, 0.45 + diffNorm * 0.45) +
+        (Math.random() - 0.5) * scatter * 2;
+
+      pendingDepthCharges.push({
+        x: targetX,
+        z: targetZ,
+        fuseTimer: 1.25 + c * 0.48,
+        shipName: ship.name,
+      });
+    }
+  } else if (!sub.isSubmergedView && ship.aiState === 'PURSUE' && distToSub <= 680 + diffNorm * 720) {
+    // Medium-range Main Battery Deck-Gun Salvo against Periscope!
+    ship.attackCooldown = THREE.MathUtils.lerp(8.5, 3.7, diffNorm);
+    const fwdX = Math.sin(ship.heading);
+    const fwdZ = Math.cos(ship.heading);
+    const muzzlePos = new THREE.Vector3(
+      ship.mesh.position.x + fwdX * 36,
+      getWaveHeight(ship.mesh.position.x, ship.mesh.position.z, time) + ship.spec.freeboard + 3.2,
+      ship.mesh.position.z + fwdZ * 36
+    );
+    const toSubX = (sub.pos.x - muzzlePos.x) / Math.max(1, distToSub);
+    const toSubZ = (sub.pos.z - muzzlePos.z) / Math.max(1, distToSub);
+    effects.spawnGunMuzzleFlash(muzzlePos, toSubX, toSubZ);
+    sound.playExplosion(distToSub * 1.4, false);
+
+    const scatter = THREE.MathUtils.lerp(82, 13, diffNorm);
+    pendingShells.push({
+      x: sub.pos.x + (Math.random() - 0.5) * scatter * 2,
+      z: sub.pos.z + (Math.random() - 0.5) * scatter * 2,
+      flightTimer: Math.min(1.3, distToSub / 680),
+      shipName: ship.name,
+    });
+  }
+}
+
+function updateIncomingAttacks(dt, time) {
+  const diffNorm = scenarioConfig.difficulty / 100;
+
+  // Resolve sinking depth charges
+  for (let i = pendingDepthCharges.length - 1; i >= 0; i--) {
+    const dc = pendingDepthCharges[i];
+    dc.fuseTimer -= dt;
+    if (dc.fuseTimer <= 0) {
+      const wy = getWaveHeight(dc.x, dc.z, time);
+      effects.spawnDepthChargePlume(dc.x, wy, dc.z, 1.15);
+
+      radarBlasts.push({
+        x: dc.x,
+        z: dc.z,
+        age: 0,
+        life: 1.8,
+        maxRadius: 150,
+        color: '255, 75, 65',
+      });
+
+      const blastDist = Math.hypot(dc.x - sub.pos.x, dc.z - sub.pos.z);
+      const lethalRadius = THREE.MathUtils.lerp(52, 88, diffNorm);
+      const hitSub = blastDist <= lethalRadius;
+
+      sound.playDepthChargeBlast(blastDist, hitSub);
+
+      if (hitSub) {
+        const prox = 1 - blastDist / lethalRadius;
+        const maxDmg = THREE.MathUtils.lerp(13, 38, diffNorm);
+        const dmg = Math.max(4, Math.round(maxDmg * (0.35 + 0.65 * prox)));
+        applySubDamage(dmg, `${dc.shipName} depth-charge barrage`);
+      } else {
+        sub.shakeIntensity = Math.max(
+          sub.shakeIntensity,
+          Math.min(0.9, 135 / Math.max(45, blastDist))
+        );
+      }
+
+      pendingDepthCharges.splice(i, 1);
+    }
+  }
+
+  // Resolve incoming destroyer deck-gun shells
+  for (let i = pendingShells.length - 1; i >= 0; i--) {
+    const sh = pendingShells[i];
+    sh.flightTimer -= dt;
+    if (sh.flightTimer <= 0) {
+      const wy = getWaveHeight(sh.x, sh.z, time);
+      effects.spawnDepthChargePlume(sh.x, wy, sh.z, 0.78);
+
+      const splashDist = Math.hypot(sh.x - sub.pos.x, sh.z - sub.pos.z);
+      const hitRadius = THREE.MathUtils.lerp(24, 42, diffNorm);
+      const hitSub = !sub.isSubmergedView && splashDist <= hitRadius;
+
+      sound.playShellSplash(splashDist, hitSub);
+
+      if (hitSub) {
+        const dmg = Math.round(THREE.MathUtils.lerp(7, 23, diffNorm));
+        applySubDamage(dmg, `${sh.shipName} naval gunfire`);
+      } else if (splashDist < 120) {
+        sub.shakeIntensity = Math.max(sub.shakeIntensity, 0.45);
+        addCombatLog(`NEAR MISS! ${sh.shipName} SHELLING OUR PERISCOPE — DIVE!`, 'hit');
+      }
+
+      pendingShells.splice(i, 1);
+    }
+  }
+
+  // Update radar blast shockwave rings
+  for (let i = radarBlasts.length - 1; i >= 0; i--) {
+    radarBlasts[i].age += dt;
+    if (radarBlasts[i].age >= radarBlasts[i].life) {
+      radarBlasts.splice(i, 1);
+    }
+  }
+}
 
 // --- Torpedo Launch (Always fires dead-straight forward from Periscope View) ---
 const _camForward = new THREE.Vector3();
@@ -368,6 +1221,7 @@ function fireTorpedo() {
 
   const brgStr = formatDeg(radToCompass(fireBearing));
   addCombatLog(`TUBE ${readyIdx + 1} FIRED — BRG ${brgStr}`);
+  alertNearbyDestroyers(sub.pos, 'TORPEDO LAUNCH TRANSIENT');
 }
 
 // --- Torpedo Impact Check & Ship Damage ---
@@ -430,6 +1284,7 @@ function handleTorpedoHit(ship, hitPos, waterY, normS, hitSide) {
 
   // Attach permanent 3D scorched hull breach crater & continuous fires
   effects.attachHullBreachMesh(ship, hitPos);
+  alertNearbyDestroyers(sub.pos, 'TORPEDO DETONATION');
 
   if (!ship.sinking) {
     ship.hp = Math.max(0, ship.hp - 1);
@@ -712,6 +1567,25 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
     }
   }
 
+  // Plot ASDIC pulses & depth-charge shockwave rings
+  for (const rb of radarBlasts) {
+    const dx = rb.x - sub.pos.x;
+    const dz = rb.z - sub.pos.z;
+    const eastFrac = -dx / maxRange;
+    const northFrac = dz / maxRange;
+    if (eastFrac * eastFrac + northFrac * northFrac <= 1.05) {
+      const px = cx + eastFrac * radius;
+      const py = cy - northFrac * radius;
+      const t = rb.age / rb.life;
+      const rPx = Math.max(2, (rb.maxRadius / maxRange) * radius * t);
+      ctx.strokeStyle = `rgba(${rb.color}, ${(1 - t) * 0.75})`;
+      ctx.lineWidth = detailed ? 1.8 : 1.1;
+      ctx.beginPath();
+      ctx.arc(px, py, rPx, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
   // Plot ships at true compass positions
   for (const ship of ships) {
     if (ship.sunk) continue;
@@ -732,6 +1606,7 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
     const scaleMult = detailed ? 2.1 : 1.0;
     const blipSize = Math.max(3, ship.spec.length / 42) * scaleMult;
     const blipHalfW = detailed ? 3.5 : 2;
+    const isHuntingDD = ship.spec.id === 'DESTROYER' && !ship.sinking && ship.aiState && ship.aiState !== 'PATROL';
 
     ctx.save();
     ctx.translate(px, py);
@@ -739,7 +1614,11 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
 
     // Course velocity leader line on large plot
     if (detailed && !ship.sinking && ship.currentSpeedMs > 0.5) {
-      ctx.strokeStyle = ship === lockedShip ? 'rgba(255, 209, 102, 0.7)' : 'rgba(109, 255, 184, 0.55)';
+      ctx.strokeStyle = isHuntingDD
+        ? 'rgba(255, 92, 77, 0.8)'
+        : ship === lockedShip
+        ? 'rgba(255, 209, 102, 0.7)'
+        : 'rgba(109, 255, 184, 0.55)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(0, -blipSize);
@@ -749,6 +1628,8 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
 
     if (ship.sinking) {
       ctx.fillStyle = '#ff594d';
+    } else if (isHuntingDD) {
+      ctx.fillStyle = ship.aiState === 'PURSUE' ? '#ff4d4d' : '#ff9f1c';
     } else if (ship === lockedShip) {
       ctx.fillStyle = '#ffd166';
     } else {
@@ -771,14 +1652,23 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
       ctx.textAlign = eastFrac > 0.45 ? 'right' : 'left';
 
       ctx.font = 'bold 11px Consolas, monospace';
-      ctx.fillStyle = ship.sinking ? '#ff7b72' : ship === lockedShip ? '#ffd166' : '#a8ffd4';
-      const titleTag = ship.sinking
-        ? `${ship.spec.className.toUpperCase()} [SINKING]`
-        : ship.spec.className.toUpperCase();
+      ctx.fillStyle = ship.sinking
+        ? '#ff7b72'
+        : isHuntingDD
+        ? '#ff6b6b'
+        : ship === lockedShip
+        ? '#ffd166'
+        : '#a8ffd4';
+      const stateBadge = ship.sinking
+        ? ' [SINKING]'
+        : isHuntingDD
+        ? ` [${ship.aiState === 'PURSUE' ? 'PURSUING' : 'SEARCHING'}]`
+        : '';
+      const titleTag = `${ship.spec.className.toUpperCase()}${stateBadge}`;
       ctx.fillText(titleTag, labelX, py - 3);
 
       ctx.font = '10px Consolas, monospace';
-      ctx.fillStyle = '#7bd9ab';
+      ctx.fillStyle = isHuntingDD ? '#ffb4ab' : '#7bd9ab';
       ctx.fillText(`BRG ${brgDeg} • ${Math.round(trueDist)}m • ${spdKts}kt`, labelX, py + 10);
     }
   }
@@ -827,6 +1717,35 @@ function updateTargetingAndHUD() {
 
   const activeShips = ships.filter((s) => !s.sunk);
   document.getElementById('hud-contacts-count').textContent = String(activeShips.length);
+
+  // Sub Hull Integrity & ASW Threat Status
+  const hullEl = document.getElementById('hud-sub-hull');
+  const subHullEl = document.getElementById('submerged-hull-val');
+  const hullColor = sub.hull > 60 ? '#7bffbf' : sub.hull > 30 ? '#ffd166' : '#ff594d';
+  hullEl.textContent = `${sub.hull}%`;
+  hullEl.style.color = hullColor;
+  if (subHullEl) {
+    subHullEl.textContent = `${sub.hull}%`;
+    subHullEl.style.color = hullColor;
+  }
+
+  const pursuingDD = activeShips.some(
+    (s) => s.spec.id === 'DESTROYER' && !s.sinking && s.aiState === 'PURSUE'
+  );
+  const searchingDD = activeShips.some(
+    (s) => s.spec.id === 'DESTROYER' && !s.sinking && s.aiState === 'SEARCH'
+  );
+  const threatEl = document.getElementById('hud-threat-status');
+  if (pursuingDD) {
+    threatEl.textContent = 'PURSUED!';
+    threatEl.style.color = '#ff594d';
+  } else if (searchingDD) {
+    threatEl.textContent = 'SONAR SEARCH';
+    threatEl.style.color = '#ffd166';
+  } else {
+    threatEl.textContent = 'CLEAR';
+    threatEl.style.color = '#7bffbf';
+  }
 
   // Helm, Telegraph Throttle & Torpedo Tube UI
   const speedKts = sub.forwardSpeed / 0.5144;
@@ -1250,6 +2169,8 @@ window.addEventListener('resize', () => {
 let lastTime = performance.now();
 let clockTime = 0;
 let spawnCheckTimer = 2.0;
+let escortSpawnTimer = 14.0;
+const damageFlashEl = document.getElementById('damage-flash');
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -1257,14 +2178,36 @@ function animate(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  if (isPaused) {
+  // Background ocean animation during Title Screen & Scenario Screen
+  if (gamePhase === 'TITLE' || gamePhase === 'SCENARIO') {
+    clockTime += dt;
+    const waveY = getWaveHeight(0, 0, clockTime);
+    camera.position.set(0, 5.2 + waveY * 0.55, 0);
+    const gentlePan = Math.sin(clockTime * 0.12) * 0.35;
+    camera.lookAt(Math.sin(gentlePan) * 100, camera.position.y + 1.2, Math.cos(gentlePan) * 100);
+    env.update(clockTime, camera.position);
+    renderer.render(scene, camera);
+    return;
+  }
+
+  if (isPaused || isQuitConfirmOpen || gamePhase === 'GAMEOVER') {
+    if (sub.damageFlash > 0) {
+      sub.damageFlash = Math.max(0, sub.damageFlash - dt * 1.4);
+      damageFlashEl.style.opacity = String(sub.damageFlash);
+    }
     renderer.render(scene, camera);
     return;
   }
 
   clockTime += dt;
 
+  if (sub.damageFlash > 0) {
+    sub.damageFlash = Math.max(0, sub.damageFlash - dt * 1.8);
+    damageFlashEl.style.opacity = String(sub.damageFlash);
+  }
+
   updateSubmarine(dt, clockTime);
+  updateIncomingAttacks(dt, clockTime);
 
   // Update Ships & cleanup far/sunk vessels
   const shipCallbacks = {
@@ -1298,23 +2241,45 @@ function animate(now) {
 
   for (let i = ships.length - 1; i >= 0; i--) {
     const ship = ships[i];
+    if (ship.spec.id === 'DESTROYER') {
+      updateDestroyerAI(ship, dt, clockTime);
+    }
     ship.update(dt, clockTime, effects, shipCallbacks);
 
     const dist = sub.pos.distanceTo(ship.mesh.position);
-    if (ship.sunk || (dist > 3600 && !ship.sinking)) {
+    const despawnDist = ship.spec.id === 'DESTROYER' && ship.aiState === 'PURSUE' ? 5200 : 3600;
+    if (ship.sunk || (dist > despawnDist && !ship.sinking)) {
       scene.remove(ship.mesh);
       if (ship.markerEl) ship.markerEl.remove();
       ships.splice(i, 1);
     }
   }
 
-  // Keep only 2 spread-out ships in the patrol sector so the submarine travels to hunt
+  // Maintain selected quarry ships in the patrol sector
   spawnCheckTimer -= dt;
   if (spawnCheckTimer <= 0) {
-    spawnCheckTimer = 8.0;
-    const afloatCount = ships.filter((s) => !s.sunk && !s.sinking).length;
-    if (afloatCount < MAX_ACTIVE_SHIPS) {
-      spawnReplacementShip();
+    spawnCheckTimer = 7.5;
+    const pool = getSelectedQuarryPool();
+    const onlyDestroyersSelected = pool.length === 1 && pool[0] === 'DESTROYER';
+    if (!onlyDestroyersSelected) {
+      const afloatQuarry = ships.filter((s) => !s.sunk && !s.sinking && s.role === 'QUARRY').length;
+      if (afloatQuarry < MAX_QUARRY_SHIPS) {
+        spawnReplacementQuarryShip();
+      }
+    }
+  }
+
+  // Maintain Escort / Hunter Destroyer density according to difficulty slider
+  escortSpawnTimer -= dt;
+  if (escortSpawnTimer <= 0) {
+    const diffNorm = scenarioConfig.difficulty / 100;
+    escortSpawnTimer = THREE.MathUtils.lerp(36.0, 14.0, diffNorm);
+    const prof = getDifficultyProfile(scenarioConfig.difficulty);
+    const afloatDestroyers = ships.filter(
+      (s) => !s.sunk && !s.sinking && s.spec.id === 'DESTROYER'
+    ).length;
+    if (afloatDestroyers < prof.escortCount) {
+      spawnReplacementEscortDestroyer();
     }
   }
 

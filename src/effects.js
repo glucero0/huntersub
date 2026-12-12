@@ -814,6 +814,74 @@ export class EffectsManager {
     });
   }
 
+  // Destroyer main battery muzzle flash & smoke puff when shelling periscope
+  spawnGunMuzzleFlash(worldPos, dirX, dirZ) {
+    const light = new THREE.PointLight('#ffae42', 1800, 140, 1.8);
+    light.position.copy(worldPos);
+    this.scene.add(light);
+    this.flashes.push({ light, age: 0, life: 0.22, maxIntensity: 1800 });
+
+    for (let i = 0; i < 6; i++) {
+      this.addSprite({
+        pos: worldPos.clone(),
+        vel: new THREE.Vector3(
+          dirX * (8 + Math.random() * 10) + (Math.random() - 0.5) * 4,
+          2 + Math.random() * 5,
+          dirZ * (8 + Math.random() * 10) + (Math.random() - 0.5) * 4
+        ),
+        size: 3.2,
+        endSize: 9.5,
+        color: '#fff2b8',
+        endColor: '#d9480f',
+        opacity: 0.92,
+        life: 0.35 + Math.random() * 0.2,
+        drag: 0.9,
+        additive: true,
+        tex: this.texFire,
+      });
+    }
+
+    this.addSprite({
+      pos: worldPos.clone(),
+      vel: new THREE.Vector3(dirX * 5, 3.5, dirZ * 5),
+      size: 4,
+      endSize: 16,
+      color: '#767d85',
+      endColor: '#a4abb3',
+      opacity: 0.5,
+      life: 2.0,
+      drag: 0.95,
+    });
+  }
+
+  // Tall white water geyser when destroyer shell or depth charge erupts near submarine
+  spawnDepthChargePlume(x, waterY, z, scale = 1.0) {
+    this.spawnWaterRing(x, waterY, z, 2.5 * scale, 42 * scale, 1.8, 0.88);
+    this.spawnWaterRing(x, waterY, z, 1.5 * scale, 24 * scale, 2.3, 0.6);
+
+    for (let i = 0; i < 20; i++) {
+      const frac = i / 20;
+      const spreadX = (Math.random() - 0.5) * 6 * scale;
+      const spreadZ = (Math.random() - 0.5) * 6 * scale;
+      this.addSprite({
+        pos: new THREE.Vector3(x + spreadX * 0.3, waterY + 0.6, z + spreadZ * 0.3),
+        vel: new THREE.Vector3(
+          spreadX * 1.2,
+          (18 + frac * 26 + Math.random() * 7) * scale,
+          spreadZ * 1.2
+        ),
+        size: (4 + (1 - frac) * 5) * scale,
+        endSize: (14 + frac * 12) * scale,
+        color: '#f2faff',
+        endColor: '#bfd9e8',
+        opacity: 0.85,
+        life: 1.7 + Math.random() * 0.9,
+        gravity: 20.0,
+        drag: 0.985,
+      });
+    }
+  }
+
   update(dt, time) {
     // Update sprite particles
     for (let i = this.particles.length - 1; i >= 0; i--) {

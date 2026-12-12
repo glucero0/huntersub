@@ -1,6 +1,9 @@
 # Sub Hunter — Periscope Tactical Command
 
-A first-person 3D submarine naval combat game built for the browser. Command a submerged attack submarine strictly from the periscope viewpoint: scan the horizon and hydrophone plot for distant shipping, maneuver into firing position, launch torpedoes, and watch surface vessels take hull damage, catch fire, and sink—culminating in catastrophic cargo-bunker explosions on Heavy Oil Tankers.
+A first-person 3D submarine naval combat game built for the browser. Command a submerged attack submarine strictly from the periscope viewpoint: scan the horizon and hydrophone plot for distant shipping, maneuver into firing position, launch torpedoes, and watch surface vessels take hull damage, catch fire, and sink—culminating in catastrophic cargo-bunker explosions on Heavy Oil Tankers. Sub Hunter is not a strict simulation. It is a homage to the original Silent Service from Microprose, built to provide a fun and entertaining experience.
+
+This is a work in progress! Use at your own risk! 
+
 
 ## Gameplay & Features
 
