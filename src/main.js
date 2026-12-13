@@ -38,30 +38,56 @@ const effects = new EffectsManager(scene, sound);
 let isPaused = false;
 let isQuitConfirmOpen = false;
 let wasPausedBeforeQuit = false;
-let gamePhase = 'TITLE'; // 'TITLE' | 'SCENARIO' | 'PLAYING' | 'GAMEOVER'
+let gamePhase = 'TITLE'; // 'TITLE' | 'SCENARIO' | 'PLAYING' | 'GAMEOVER' | 'VICTORY'
+let victoryUnlockTime = 0;
+let titleUnlockTime = 0;
 
-// --- Scenario Configuration State ---
+const RADAR_MAX_RANGE = 2800; // 2.8 km immediate vicinity & hydrophone scope range
+
+// --- Scenario Configuration & Active Boxed Patrol State ---
 const scenarioConfig = {
   category: 'Civilian',
   selectedShips: [],
   difficulty: 50, // 0..100 (defaults to middle = 50)
 };
 
+const scenarioState = {
+  totalTargets: 2,
+  targetsDestroyed: 0,
+  boxHalfSize: 3000,
+  isEasyMode: true,
+  victoryPending: false,
+  victoryTimer: 0,
+  distantFlashActive: false,
+  distantBearingRad: 0,
+  distantDistM: 0,
+  boundaryWarnCooldown: 0,
+};
+
 const CATEGORY_DESCRIPTIONS = {
   Civilian:
-    'Unarmed civilian shipping lanes: Grand Ocean Liners, Passenger Steam Ferries, and Coastal Fishing Trawlers.',
+    'Unarmed civilian shipping lanes: Grand Ocean Liners, Passenger Steam Ferries, and Coastal Fishing Trawlers. Win by destroying all target ships in the patrol box (located in your immediate vicinity on easy modes, or dispersed across outer sectors on harder modes).',
   Transport:
-    'Strategic merchant supply convoys: Cargo Freighters, Naval Supply Transports, and volatile Heavy Oil Tankers.',
+    'Strategic merchant supply convoys: Cargo Freighters, Naval Supply Transports, and volatile Heavy Oil Tankers. Win by destroying all target ships in the patrol box (located in your immediate vicinity on easy modes, or dispersed across outer sectors on harder modes).',
   Military:
-    'Armored naval task forces: fast Patrol Corvettes, Fleet Destroyers, and towering Dreadnought Battleships.',
+    'Armored naval task forces: fast Patrol Corvettes, Fleet Destroyers, and towering Dreadnought Battleships. Win by destroying all target warships in the patrol box (located in your immediate vicinity on easy modes, or dispersed across outer sectors on harder modes).',
   Mixed:
-    'Full theater operations: choose freely from all Civilian, Transport, and Military surface vessels.',
+    'Full theater operations: choose freely from all Civilian, Transport, and Military surface vessels. Win by destroying all target ships in the patrol box (in your immediate vicinity on easy modes, or requiring outer-sector exploration on harder modes).',
 };
 
 function getDifficultyProfile(val) {
   const v = Number(val);
   if (v <= 12) {
     return {
+      tierLabel: 'EASY • IMMEDIATE VICINITY',
+      isEasyMode: true,
+      immediateTargets: 2,
+      outerSectors: 0,
+      targetsPerOuterSector: 0,
+      totalTargets: 2,
+      boxHalfSize: 3000,
+      areaLabel: 'IMMEDIATE VICINITY (6×6 KM)',
+      targetsLabel: '2 SHIPS (ALL IN VICINITY)',
       escortCount: 1,
       densityLabel: 'MINIMAL (1 CAUTIOUS ESCORT)',
       deadlinessLabel: 'VERY LOW — ABANDONS ON DIVE',
@@ -71,6 +97,15 @@ function getDifficultyProfile(val) {
   }
   if (v <= 37) {
     return {
+      tierLabel: 'EASY • IMMEDIATE VICINITY',
+      isEasyMode: true,
+      immediateTargets: 3,
+      outerSectors: 0,
+      targetsPerOuterSector: 0,
+      totalTargets: 3,
+      boxHalfSize: 3000,
+      areaLabel: 'IMMEDIATE VICINITY (6×6 KM)',
+      targetsLabel: '3 SHIPS (ALL IN VICINITY)',
       escortCount: 1,
       densityLabel: 'LIGHT (1 PATROL DESTROYER)',
       deadlinessLabel: 'LOW — BRIEF SONAR SEARCH',
@@ -81,6 +116,15 @@ function getDifficultyProfile(val) {
   }
   if (v <= 62) {
     return {
+      tierLabel: 'MODERATE • SECTOR EXPLORATION',
+      isEasyMode: false,
+      immediateTargets: 2,
+      outerSectors: 1,
+      targetsPerOuterSector: 2,
+      totalTargets: 4,
+      boxHalfSize: 7500,
+      areaLabel: 'EXTENDED BOX (15×15 KM)',
+      targetsLabel: '4 SHIPS (2 LOCAL + 2 DISTANT)',
       escortCount: 2,
       densityLabel: 'MODERATE (2 ESCORT DESTROYERS)',
       deadlinessLabel: 'STANDARD ASDIC & CHARGES',
@@ -91,6 +135,15 @@ function getDifficultyProfile(val) {
   }
   if (v <= 87) {
     return {
+      tierLabel: 'HARD • MULTI-SECTOR HUNT',
+      isEasyMode: false,
+      immediateTargets: 2,
+      outerSectors: 2,
+      targetsPerOuterSector: 2,
+      totalTargets: 6,
+      boxHalfSize: 7800,
+      areaLabel: 'WIDE BOX (2 OUTER SECTORS)',
+      targetsLabel: '6 SHIPS (2 LOCAL + 4 DISTANT)',
       escortCount: 3,
       densityLabel: 'HEAVY (3 HUNTER-KILLERS)',
       deadlinessLabel: 'HIGH — PERSISTENT DEEP SONAR',
@@ -100,6 +153,15 @@ function getDifficultyProfile(val) {
     };
   }
   return {
+    tierLabel: 'EXTREME • FULL THEATER HUNT',
+    isEasyMode: false,
+    immediateTargets: 2,
+    outerSectors: 3,
+    targetsPerOuterSector: 2,
+    totalTargets: 8,
+    boxHalfSize: 8200,
+    areaLabel: 'THEATER BOX (3 OUTER SECTORS)',
+    targetsLabel: '8 SHIPS (2 LOCAL + 6 DISTANT)',
     escortCount: 4,
     densityLabel: 'WOLFPACK (4 HUNTER-KILLERS)',
     deadlinessLabel: 'LETHAL — RELENTLESS PURSUIT',
@@ -154,9 +216,17 @@ window.addEventListener('keydown', (e) => {
   sound.init();
 
   if (gamePhase === 'TITLE') {
-    if (!e.repeat) {
+    if (!e.repeat && performance.now() >= titleUnlockTime) {
       e.preventDefault();
       openScenarioScreen(1);
+    }
+    return;
+  }
+
+  if (gamePhase === 'VICTORY') {
+    if (!e.repeat && performance.now() >= victoryUnlockTime) {
+      e.preventDefault();
+      quitToTitleScreen();
     }
     return;
   }
@@ -333,12 +403,21 @@ function initDestroyerAI(ship) {
   ship.desiredHeading = ship.heading;
 }
 
-function addShip(classKey, x, z, headingRad, turnRate = 0, role = 'QUARRY') {
+function addShip(classKey, x, z, headingRad, turnRate = 0, role = 'QUARRY', patrolZone = null) {
   const ship = createShipEntity(classKey);
   ship.mesh.position.set(x, 0, z);
   ship.heading = headingRad;
   ship.turnRate = turnRate;
-  ship.role = role; // 'QUARRY' | 'ESCORT'
+  ship.role = role; // 'QUARRY' (Mission Target) | 'ESCORT' (ASW Screen)
+  ship.isTarget = role === 'QUARRY';
+  ship.countedDestroyed = false;
+  ship.homeCenter = patrolZone
+    ? new THREE.Vector2(patrolZone.x, patrolZone.z)
+    : new THREE.Vector2(0, 0);
+  ship.patrolRadius = patrolZone ? patrolZone.radius : 2050;
+  ship.patrolOrbitSign = turnRate >= 0 ? 1 : -1;
+  ship.enteredLocalRadar = Math.hypot(x, z) <= RADAR_MAX_RANGE;
+
   if (classKey === 'DESTROYER') {
     initDestroyerAI(ship);
   }
@@ -350,7 +429,8 @@ function addShip(classKey, x, z, headingRad, turnRate = 0, role = 'QUARRY') {
 
   const classSpan = document.createElement('span');
   classSpan.className = 'm-class';
-  classSpan.textContent = ship.spec.className.toUpperCase();
+  const roleTag = ship.isTarget ? '' : ' [ESCORT]';
+  classSpan.textContent = `${ship.spec.className.toUpperCase()}${roleTag}`;
 
   const distSpan = document.createElement('span');
   distSpan.className = 'm-dist';
@@ -372,13 +452,24 @@ leadEl.className = 'lead-pip';
 leadEl.style.display = 'none';
 document.getElementById('world-markers').appendChild(leadEl);
 
-const MAX_QUARRY_SHIPS = 2;
-
 function getSelectedQuarryPool() {
   if (scenarioConfig.selectedShips.length > 0) {
     return scenarioConfig.selectedShips;
   }
   return Object.keys(SHIP_CLASSES);
+}
+
+function buildTargetClassQueue(pool, count) {
+  const queue = [];
+  while (queue.length < count) {
+    const batch = [...pool];
+    for (let i = batch.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [batch[i], batch[j]] = [batch[j], batch[i]];
+    }
+    queue.push(...batch);
+  }
+  return queue.slice(0, count);
 }
 
 function clearWorldEntities() {
@@ -404,106 +495,157 @@ function spawnInitialFleet() {
   const pool = getSelectedQuarryPool();
   const onlyDestroyersSelected = pool.length === 1 && pool[0] === 'DESTROYER';
   const diffProfile = getDifficultyProfile(scenarioConfig.difficulty);
-
-  // 1. Spawn primary quarry vessel ahead in periscope sector (~650m)
-  const firstClass = pool[Math.floor(Math.random() * pool.length)];
-  addShip(
-    firstClass,
-    65 + (Math.random() - 0.5) * 80,
-    660 + Math.random() * 110,
-    -Math.PI * 0.44,
-    -0.0018,
-    'QUARRY'
-  );
-
-  // 2. Spawn second quarry vessel further out on a flank bearing (~1.75 km - 2.15 km)
-  if (!onlyDestroyersSelected) {
-    const otherChoices = pool.filter((k) => k !== firstClass);
-    const secondPool = otherChoices.length > 0 ? otherChoices : pool;
-    const secondClass = secondPool[Math.floor(Math.random() * secondPool.length)];
-    const flankAngle = (Math.random() < 0.5 ? 1 : -1) * (0.95 + Math.random() * 0.85);
-    const flankDist = 1720 + Math.random() * 420;
-    addShip(
-      secondClass,
-      Math.sin(flankAngle) * flankDist,
-      Math.cos(flankAngle) * flankDist,
-      flankAngle + Math.PI * 0.55,
-      0.0018,
-      'QUARRY'
-    );
-  }
-
-  // 3. Spawn Escort / Hunter Destroyers scaled by Difficulty Slider's Destroyer Density
-  const currentDestroyerCount = ships.filter((s) => s.spec.id === 'DESTROYER').length;
-  const targetEscorts = Math.max(0, diffProfile.escortCount - (onlyDestroyersSelected ? currentDestroyerCount : 0));
-
-  for (let i = 0; i < targetEscorts; i++) {
-    const sectorAngle =
-      ((i + 0.5) / Math.max(1, targetEscorts)) * Math.PI * 1.5 -
-      Math.PI * 0.75 +
-      (Math.random() - 0.5) * 0.35;
-    // Closer & more menacing as difficulty increases
-    const diffNorm = scenarioConfig.difficulty / 100;
-    const baseDist = THREE.MathUtils.lerp(1680, 1080, diffNorm) + i * 240;
-    const dx = Math.sin(sectorAngle) * baseDist;
-    const dz = Math.cos(sectorAngle) * baseDist;
-    const patrolHdg = sectorAngle + Math.PI + (i % 2 === 0 ? 0.42 : -0.42);
-    addShip('DESTROYER', dx, dz, patrolHdg, 0, 'ESCORT');
-  }
-}
-
-function spawnReplacementQuarryShip() {
-  const pool = getSelectedQuarryPool();
-  const activeIds = new Set(
-    ships.filter((s) => !s.sunk && s.role === 'QUARRY').map((s) => s.spec.id)
-  );
-  const candidates = pool.filter((k) => !activeIds.has(k));
-  const pickPool = candidates.length > 0 ? candidates : pool;
-  const chosenClass = pickPool[Math.floor(Math.random() * pickPool.length)];
-
-  let sx = 0;
-  let sz = 0;
-  let spawnAngle = 0;
-  let dist = 1800;
-
-  for (let attempt = 0; attempt < 8; attempt++) {
-    spawnAngle = sub.heading + (Math.random() - 0.5) * Math.PI * 1.7;
-    dist = 1650 + Math.random() * 750;
-    sx = sub.pos.x + Math.sin(spawnAngle) * dist;
-    sz = sub.pos.z + Math.cos(spawnAngle) * dist;
-
-    const tooClose = ships.some(
-      (other) => !other.sunk && Math.hypot(other.mesh.position.x - sx, other.mesh.position.z - sz) < 1150
-    );
-    if (!tooClose) break;
-  }
-
-  const crossDir = Math.random() < 0.5 ? 1 : -1;
-  const shipHeading = spawnAngle + Math.PI + crossDir * (0.6 + Math.random() * 0.5);
-
-  const newShip = addShip(chosenClass, sx, sz, shipHeading, (Math.random() - 0.5) * 0.003, 'QUARRY');
-  const brg = formatDeg(radToCompass(spawnAngle));
-  addCombatLog(
-    `HYDROPHONE CONTACT: DISTANT ${newShip.spec.className.toUpperCase()} BEARING ${brg} (${Math.round(dist)}m)`
-  );
-  sound.playSonarPing();
-}
-
-function spawnReplacementEscortDestroyer() {
   const diffNorm = scenarioConfig.difficulty / 100;
-  const spawnAngle = sub.heading + (Math.random() - 0.5) * Math.PI * 1.8;
-  const dist = THREE.MathUtils.lerp(2250, 1550, diffNorm) + Math.random() * 350;
-  const sx = sub.pos.x + Math.sin(spawnAngle) * dist;
-  const sz = sub.pos.z + Math.cos(spawnAngle) * dist;
-  const inboundHdg = spawnAngle + Math.PI + (Math.random() - 0.5) * 0.5;
 
-  const dd = addShip('DESTROYER', sx, sz, inboundHdg, 0, 'ESCORT');
-  const brg = formatDeg(radToCompass(spawnAngle));
-  addCombatLog(
-    `WARNING: ENEMY ${dd.spec.className.toUpperCase()} (${dd.name}) ENTERING SECTOR BRG ${brg}!`,
-    'hit'
+  scenarioState.totalTargets = diffProfile.totalTargets;
+  scenarioState.targetsDestroyed = 0;
+  scenarioState.boxHalfSize = diffProfile.boxHalfSize;
+  scenarioState.isEasyMode = diffProfile.isEasyMode;
+  scenarioState.victoryPending = false;
+  scenarioState.victoryTimer = 0;
+  scenarioState.distantFlashActive = false;
+  scenarioState.distantBearingRad = 0;
+  scenarioState.distantDistM = 0;
+  scenarioState.boundaryWarnCooldown = 0;
+
+  const targetQueue = buildTargetClassQueue(pool, diffProfile.totalTargets);
+  let qIdx = 0;
+
+  // 1. Immediate-vicinity target vessels (inside the 2.8 km local radar sector)
+  const localZonePrimary = { x: 0, z: 0, radius: 1950 };
+  const localZoneFlank = { x: 0, z: 0, radius: 2120 };
+
+  addShip(
+    targetQueue[qIdx++],
+    55 + (Math.random() - 0.5) * 85,
+    670 + Math.random() * 110,
+    -Math.PI * 0.44,
+    -0.0022,
+    'QUARRY',
+    localZonePrimary
   );
-  sound.playHostileAsdicPing(dist);
+
+  const flankSide = Math.random() < 0.5 ? 1 : -1;
+  if (qIdx < diffProfile.immediateTargets) {
+    const flankAngle1 = flankSide * (0.95 + Math.random() * 0.72);
+    const flankDist1 = 1520 + Math.random() * 360;
+    addShip(
+      targetQueue[qIdx++],
+      Math.sin(flankAngle1) * flankDist1,
+      Math.cos(flankAngle1) * flankDist1,
+      flankAngle1 + Math.PI * 0.58,
+      0.0022 * flankSide,
+      'QUARRY',
+      localZoneFlank
+    );
+  }
+
+  if (qIdx < diffProfile.immediateTargets) {
+    const flankAngle2 = -flankSide * (0.92 + Math.random() * 0.8);
+    const flankDist2 = 1640 + Math.random() * 380;
+    addShip(
+      targetQueue[qIdx++],
+      Math.sin(flankAngle2) * flankDist2,
+      Math.cos(flankAngle2) * flankDist2,
+      flankAngle2 - Math.PI * 0.55,
+      -0.0022 * flankSide,
+      'QUARRY',
+      localZoneFlank
+    );
+  }
+
+  // 2. Outer patrol sectors on harder difficulty modes (beyond immediate 2.8 km radar scope)
+  const outerSectorCenters = [];
+  const baseOuterBearing = Math.random() * Math.PI * 2;
+  const maxCenterCoord = diffProfile.boxHalfSize - 1350;
+
+  for (let s = 0; s < diffProfile.outerSectors; s++) {
+    const sectorBearing =
+      baseOuterBearing +
+      (s / Math.max(1, diffProfile.outerSectors)) * Math.PI * 2 +
+      (Math.random() - 0.5) * 0.42;
+    const sectorDist = 4350 + s * 620 + Math.random() * 420;
+    const cx = THREE.MathUtils.clamp(
+      Math.sin(sectorBearing) * sectorDist,
+      -maxCenterCoord,
+      maxCenterCoord
+    );
+    const cz = THREE.MathUtils.clamp(
+      Math.cos(sectorBearing) * sectorDist,
+      -maxCenterCoord,
+      maxCenterCoord
+    );
+    const outerZone = { x: cx, z: cz, radius: 1050 };
+    outerSectorCenters.push(outerZone);
+
+    const convoyHeading = sectorBearing + Math.PI * 0.5 * (s % 2 === 0 ? 1 : -1);
+    const perpX = Math.cos(convoyHeading);
+    const perpZ = -Math.sin(convoyHeading);
+
+    for (let k = 0; k < diffProfile.targetsPerOuterSector && qIdx < targetQueue.length; k++) {
+      const lateralOffset = (k - (diffProfile.targetsPerOuterSector - 1) * 0.5) * 680;
+      const alongOffset = (Math.random() - 0.5) * 260;
+      const sx = cx + perpX * lateralOffset + Math.sin(convoyHeading) * alongOffset;
+      const sz = cz + perpZ * lateralOffset + Math.cos(convoyHeading) * alongOffset;
+
+      addShip(
+        targetQueue[qIdx++],
+        sx,
+        sz,
+        convoyHeading + (Math.random() - 0.5) * 0.25,
+        (k % 2 === 0 ? 1 : -1) * 0.002,
+        'QUARRY',
+        outerZone
+      );
+    }
+  }
+
+  // 3. Finite ASW Escort Destroyers distributed across immediate & outer patrol boxes
+  if (!onlyDestroyersSelected) {
+    const totalEscorts = diffProfile.escortCount;
+    for (let i = 0; i < totalEscorts; i++) {
+      if (i === 0 || outerSectorCenters.length === 0) {
+        // Immediate sector escort screen
+        const sectorAngle =
+          (i === 0 ? -flankSide * 0.68 : flankSide * 1.25) + (Math.random() - 0.5) * 0.3;
+        const baseDist = THREE.MathUtils.lerp(1680, 1120, diffNorm) + i * 240;
+        const dx = Math.sin(sectorAngle) * baseDist;
+        const dz = Math.cos(sectorAngle) * baseDist;
+        const patrolHdg = sectorAngle + Math.PI + (i % 2 === 0 ? 0.42 : -0.42);
+        addShip('DESTROYER', dx, dz, patrolHdg, 0, 'ESCORT', { x: 0, z: 0, radius: 2150 });
+      } else {
+        // Outer sector convoy escort screen
+        const assignedZone = outerSectorCenters[(i - 1) % outerSectorCenters.length];
+        const guardAngle = Math.atan2(-assignedZone.x, -assignedZone.z) + (Math.random() - 0.5) * 0.7;
+        const guardDist = 540 + Math.random() * 220;
+        const dx = assignedZone.x + Math.sin(guardAngle) * guardDist;
+        const dz = assignedZone.z + Math.cos(guardAngle) * guardDist;
+        addShip(
+          'DESTROYER',
+          dx,
+          dz,
+          guardAngle + Math.PI * 0.5,
+          0,
+          'ESCORT',
+          { x: assignedZone.x, z: assignedZone.z, radius: 1220 }
+        );
+      }
+    }
+  }
+}
+
+function updateShipPatrolBox(ship, dt) {
+  if (ship.sunk || ship.sinking || ship.aiControlled || !ship.homeCenter) return;
+  const ox = ship.mesh.position.x - ship.homeCenter.x;
+  const oz = ship.mesh.position.z - ship.homeCenter.z;
+  const distFromHome = Math.hypot(ox, oz);
+
+  if (distFromHome > ship.patrolRadius * 0.78) {
+    const toCenterBearing = Math.atan2(-ox, -oz) + ship.patrolOrbitSign * 0.42;
+    const angleDiff = normalizeAngleRad(toCenterBearing - ship.heading);
+    const maxBoxTurnRate = 0.15;
+    ship.heading += THREE.MathUtils.clamp(angleDiff, -maxBoxTurnRate * dt, maxBoxTurnRate * dt);
+  }
 }
 
 // --- Combat Event Feed ---
@@ -534,6 +676,7 @@ const scenarioScreenEl = document.getElementById('scenario-screen');
 const hudEl = document.getElementById('hud');
 const worldMarkersEl = document.getElementById('world-markers');
 const gameoverOverlayEl = document.getElementById('gameover-overlay');
+const victoryOverlayEl = document.getElementById('victory-overlay');
 const quitConfirmOverlayEl = document.getElementById('quit-confirm-overlay');
 const step1El = document.getElementById('scenario-step-1');
 const step2El = document.getElementById('scenario-step-2');
@@ -547,8 +690,14 @@ const step2NextBtn = document.getElementById('step2-next-btn');
 const diffSliderEl = document.getElementById('difficulty-slider');
 const diffMsgEl = document.getElementById('difficulty-message');
 const diffMsgBoxEl = document.getElementById('difficulty-message-box');
+const diffAreaEl = document.getElementById('diff-area-val');
+const diffTargetsEl = document.getElementById('diff-targets-val');
 const diffDensityEl = document.getElementById('diff-density-val');
 const diffDeadlinessEl = document.getElementById('diff-deadliness-val');
+const scenarioBriefingBoxEl = document.getElementById('scenario-briefing-box');
+const scenarioModePillEl = document.getElementById('scenario-mode-pill');
+const scenarioDescTextEl = document.getElementById('scenario-desc-text');
+const scenarioWinTextEl = document.getElementById('scenario-win-text');
 
 function setScenarioStep(stepNum) {
   stepLabelEl.textContent = `STEP ${stepNum} OF 3`;
@@ -568,6 +717,7 @@ function openScenarioScreen(initialStep = 1) {
   hudEl.classList.add('hidden');
   worldMarkersEl.classList.add('hidden');
   gameoverOverlayEl.classList.add('hidden');
+  victoryOverlayEl.classList.add('hidden');
   quitConfirmOverlayEl.classList.add('hidden');
   document.getElementById('pause-overlay').classList.add('hidden');
   document.getElementById('periscope-optics').style.display = 'block';
@@ -623,12 +773,14 @@ function quitToTitleScreen() {
 
   quitConfirmOverlayEl.classList.add('hidden');
   gameoverOverlayEl.classList.add('hidden');
+  victoryOverlayEl.classList.add('hidden');
   scenarioScreenEl.classList.add('hidden');
   document.getElementById('pause-overlay').classList.add('hidden');
   hudEl.classList.add('hidden');
   worldMarkersEl.classList.add('hidden');
 
   gamePhase = 'TITLE';
+  titleUnlockTime = performance.now() + 350;
   titleScreenEl.classList.remove('hidden');
 }
 
@@ -703,20 +855,69 @@ function populateShipCheckboxList(category) {
   updateShipSelectionState();
 }
 
+function formatSelectedTargetSummary() {
+  const ids =
+    scenarioConfig.selectedShips.length > 0
+      ? scenarioConfig.selectedShips
+      : getShipsForCategory(scenarioConfig.category).map((s) => s.id);
+  const names = ids.map((id) => SHIP_CLASSES[id]?.className).filter(Boolean);
+  if (names.length === 0) return 'selected surface vessels';
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  if (names.length === 3) return `${names[0]}, ${names[1]}, and ${names[2]}`;
+  return `${names.length} selected vessel classes (${names.slice(0, 2).join(', ')}, and more)`;
+}
+
 function updateDifficultyUI() {
   const val = Number(diffSliderEl.value);
   scenarioConfig.difficulty = val;
   const prof = getDifficultyProfile(val);
+
+  diffAreaEl.textContent = prof.areaLabel;
+  diffTargetsEl.textContent = prof.targetsLabel;
   diffDensityEl.textContent = prof.densityLabel;
   diffDeadlinessEl.textContent = prof.deadlinessLabel;
   diffMsgEl.textContent = prof.message;
   diffMsgBoxEl.className = `difficulty-effect-box ${prof.boxClass}`.trim();
+
+  // Populate live Scenario Description & Winning Conditions
+  const targetSummary = formatSelectedTargetSummary();
+  const onlyDestroyers =
+    scenarioConfig.selectedShips.length === 1 && scenarioConfig.selectedShips[0] === 'DESTROYER';
+  const boxKm = ((prof.boxHalfSize * 2) / 1000).toFixed(0);
+
+  scenarioModePillEl.textContent = prof.tierLabel;
+  scenarioBriefingBoxEl.classList.toggle('exploration-mode', !prof.isEasyMode);
+
+  if (prof.isEasyMode) {
+    const escortClause = onlyDestroyers
+      ? 'operating inside your local patrol box'
+      : `screened by ${prof.escortCount} patrol destroyer`;
+    scenarioDescTextEl.textContent =
+      `Boxed ${scenarioConfig.category} patrol (${boxKm}×${boxKm} km). ` +
+      `All ${prof.totalTargets} target ships (${targetSummary}) are concentrated in your immediate vicinity, ${escortClause}.`;
+    scenarioWinTextEl.textContent =
+      `Destroy all ${prof.totalTargets} target ships in the immediate vicinity to win. ` +
+      `Every target vessel starts within your local 2.8 km radar area — no outer-sector exploration is required.`;
+  } else {
+    const distantCount = prof.totalTargets - prof.immediateTargets;
+    const sectorWord = prof.outerSectors === 1 ? 'sector' : 'sectors';
+    const escortClause = onlyDestroyers
+      ? 'hunting across the theater'
+      : `defended by ${prof.escortCount} escort destroyers`;
+    scenarioDescTextEl.textContent =
+      `Boxed ${scenarioConfig.category} theater patrol (${boxKm}×${boxKm} km). ` +
+      `${prof.immediateTargets} target ships (${targetSummary}) operate in your immediate vicinity, while ${distantCount} more are stationed outside the immediate area across ${prof.outerSectors} outer ${sectorWord}, ${escortClause}.`;
+    scenarioWinTextEl.textContent =
+      `Explore the patrol box to find and destroy all ${prof.totalTargets} target ships. ` +
+      `Target ships are NOT all in the immediate vicinity — once all enemies in the immediate area are destroyed, your radar will flash red in the direction more ships can be found.`;
+  }
 }
 
 titleScreenEl.addEventListener('click', (e) => {
   e.stopPropagation();
   sound.init();
-  if (gamePhase === 'TITLE') {
+  if (gamePhase === 'TITLE' && performance.now() >= titleUnlockTime) {
     openScenarioScreen(1);
   }
 });
@@ -790,6 +991,21 @@ document.getElementById('go-scenario-btn').addEventListener('click', () => {
   openScenarioScreen(1);
 });
 
+victoryOverlayEl.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  sound.init();
+  if (gamePhase === 'VICTORY' && performance.now() >= victoryUnlockTime) {
+    quitToTitleScreen();
+  }
+});
+
+victoryOverlayEl.addEventListener('contextmenu', (e) => {
+  if (gamePhase === 'VICTORY') {
+    e.preventDefault();
+  }
+});
+
 document.getElementById('quit-yes-btn').addEventListener('click', () => {
   quitToTitleScreen();
 });
@@ -836,12 +1052,11 @@ function startScenarioPatrol() {
   wasPausedBeforeQuit = false;
   keys.clear();
   gamePhase = 'PLAYING';
-  spawnCheckTimer = 6.0;
-  escortSpawnTimer = 14.0;
 
   titleScreenEl.classList.add('hidden');
   scenarioScreenEl.classList.add('hidden');
   gameoverOverlayEl.classList.add('hidden');
+  victoryOverlayEl.classList.add('hidden');
   quitConfirmOverlayEl.classList.add('hidden');
   document.getElementById('pause-overlay').classList.add('hidden');
   hudEl.classList.remove('hidden');
@@ -854,7 +1069,14 @@ function startScenarioPatrol() {
     .map((id) => SHIP_CLASSES[id]?.className)
     .filter(Boolean)
     .join(', ');
-  addCombatLog(`PATROL COMMENCED — ${scenarioConfig.category.toUpperCase()} SECTOR (${shipNames})`);
+  addCombatLog(`PATROL COMMENCED — ${scenarioConfig.category.toUpperCase()} BOX (${shipNames})`);
+  if (prof.isEasyMode) {
+    addCombatLog(`MISSION: DESTROY ALL ${prof.totalTargets} TARGET SHIPS IN IMMEDIATE VICINITY.`);
+  } else {
+    addCombatLog(
+      `MISSION: DESTROY ALL ${prof.totalTargets} TARGET SHIPS — FOLLOW RED RADAR FLASH AFTER CLEARING LOCAL AREA.`
+    );
+  }
   addCombatLog(`ASW INTEL: ${prof.message}`);
 }
 
@@ -896,7 +1118,7 @@ function alertNearbyDestroyers(originPos, reasonText) {
 }
 
 function applySubDamage(dmg, causeDesc) {
-  if (gamePhase !== 'PLAYING') return;
+  if (gamePhase !== 'PLAYING' || scenarioState.victoryPending) return;
   sub.hull = Math.max(0, sub.hull - dmg);
   sub.damageFlash = Math.min(0.95, 0.48 + dmg * 0.018);
   sub.shakeIntensity = Math.max(sub.shakeIntensity, Math.min(2.6, 0.85 + dmg * 0.055));
@@ -921,6 +1143,53 @@ function triggerGameOver(causeText) {
   document.getElementById('go-ships-sunk').textContent = String(sub.shipsSunk);
   document.getElementById('go-tonnage-sunk').textContent = `${sub.tonnageSunk.toLocaleString()} t`;
   gameoverOverlayEl.classList.remove('hidden');
+}
+
+function recordShipDestroyed(ship) {
+  if (ship.countedDestroyed) return;
+  ship.countedDestroyed = true;
+  sub.shipsSunk += 1;
+  sub.tonnageSunk += ship.spec.tonnage;
+
+  if (ship.isTarget) {
+    scenarioState.targetsDestroyed = Math.min(
+      scenarioState.totalTargets,
+      scenarioState.targetsDestroyed + 1
+    );
+
+    if (
+      scenarioState.targetsDestroyed >= scenarioState.totalTargets &&
+      !scenarioState.victoryPending &&
+      gamePhase === 'PLAYING'
+    ) {
+      scenarioState.victoryPending = true;
+      scenarioState.victoryTimer = ship.spec.id === 'TANKER' ? 3.4 : 2.6;
+      scenarioState.distantFlashActive = false;
+      addCombatLog('ALL TARGET SHIPS DESTROYED — PATROL VICTORY!', 'hit');
+    }
+  }
+}
+
+function triggerVictory() {
+  gamePhase = 'VICTORY';
+  victoryUnlockTime = performance.now() + 450;
+  scenarioState.victoryPending = false;
+  scenarioState.distantFlashActive = false;
+  keys.clear();
+  sound.updateSubMovement(0);
+  sound.playVictoryFanfare();
+
+  const areaNote = scenarioState.isEasyMode
+    ? 'in the immediate vicinity'
+    : 'across the patrol sector box';
+  document.getElementById('victory-summary').textContent =
+    `All ${scenarioState.totalTargets} target ships destroyed ${areaNote} (${scenarioConfig.category} scenario).`;
+  document.getElementById('vic-targets-sunk').textContent =
+    `${scenarioState.targetsDestroyed} / ${scenarioState.totalTargets}`;
+  document.getElementById('vic-ships-sunk').textContent = String(sub.shipsSunk);
+  document.getElementById('vic-tonnage-sunk').textContent = `${sub.tonnageSunk.toLocaleString()} t`;
+  document.getElementById('vic-hull-left').textContent = `${sub.hull}%`;
+  victoryOverlayEl.classList.remove('hidden');
 }
 
 function updateDestroyerAI(ship, dt, time) {
@@ -1014,15 +1283,20 @@ function updateDestroyerAI(ship, dt, time) {
       ship.desiredHeading = ship.heading + 0.45 * dt;
     }
   } else {
-    // PATROL: screen the sector within ~1.1 km - 2.3 km of submarine patrol area
+    // PATROL: screen assigned home sector box (immediate sector or outer convoy sector)
     ship.aiSpeedMult = 0.92;
     maxTurnRate = 0.16;
+    const homeX = ship.homeCenter ? ship.homeCenter.x : 0;
+    const homeZ = ship.homeCenter ? ship.homeCenter.z : 0;
+    const homeRad = ship.patrolRadius || 2100;
+    const distFromHome = Math.hypot(ship.mesh.position.x - homeX, ship.mesh.position.z - homeZ);
+
     ship.patrolTurnTimer -= dt;
-    if (ship.patrolTurnTimer <= 0) {
-      ship.patrolTurnTimer = 7 + Math.random() * 6;
-      if (distToSub > 2350) {
-        const toArea = Math.atan2(sub.pos.x - ship.mesh.position.x, sub.pos.z - ship.mesh.position.z);
-        ship.desiredHeading = toArea + (Math.random() - 0.5) * 0.85;
+    if (ship.patrolTurnTimer <= 0 || distFromHome > homeRad) {
+      ship.patrolTurnTimer = distFromHome > homeRad ? 3.5 : 7 + Math.random() * 6;
+      if (distFromHome > homeRad * 0.88) {
+        const toHome = Math.atan2(homeX - ship.mesh.position.x, homeZ - ship.mesh.position.z);
+        ship.desiredHeading = toHome + (Math.random() - 0.5) * 0.65;
       } else {
         ship.desiredHeading = ship.heading + (Math.random() - 0.5) * 0.7;
       }
@@ -1298,8 +1572,7 @@ function handleTorpedoHit(ship, hitPos, waterY, normS, hitSide) {
     if (ship.hp <= 0) {
       ship.sinking = true;
       ship.sinkPitchDir = normS >= 0 ? -1 : 1; // Bow hit plunges bow, stern hit plunges stern
-      sub.shipsSunk += 1;
-      sub.tonnageSunk += ship.spec.tonnage;
+      recordShipDestroyed(ship);
 
       if (ship.spec.id === 'TANKER') {
         ship.triggerTankerCatastrophe();
@@ -1414,9 +1687,93 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
   const cy = h * 0.5;
   const margin = detailed ? 38 : 10;
   const radius = cx - margin;
-  const maxRange = 2800; // 2.8 km long-range North-Up hydrophone plot
+  const maxRange = RADAR_MAX_RANGE; // 2.8 km immediate vicinity North-Up hydrophone plot
 
   ctx.clearRect(0, 0, w, h);
+
+  // Draw Scenario Patrol Box boundary if any box edge is within radar range
+  {
+    const boxHalf = scenarioState.boxHalfSize;
+    // World +X is West (left on radar), -X is East (right on radar), +Z is North (top)
+    const boxLeft = cx + (-(boxHalf - sub.pos.x) / maxRange) * radius;
+    const boxRight = cx + (-(-boxHalf - sub.pos.x) / maxRange) * radius;
+    const boxTop = cy - ((boxHalf - sub.pos.z) / maxRange) * radius;
+    const boxBottom = cy - ((-boxHalf - sub.pos.z) / maxRange) * radius;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius - 1, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.strokeStyle = detailed ? 'rgba(255, 209, 102, 0.44)' : 'rgba(255, 209, 102, 0.36)';
+    ctx.lineWidth = detailed ? 1.6 : 1.1;
+    ctx.setLineDash(detailed ? [7, 5] : [4, 4]);
+    ctx.strokeRect(boxLeft, boxTop, boxRight - boxLeft, boxBottom - boxTop);
+    ctx.restore();
+  }
+
+  // Flashing red directional radar indicator when immediate area is cleared and distant targets remain
+  if (scenarioState.distantFlashActive) {
+    const flashWave = 0.5 + 0.5 * Math.sin(time * 7.6);
+    const flashAlpha = 0.14 + 0.86 * Math.pow(flashWave, 1.3);
+    const ang = scenarioState.distantCanvasAngle;
+    const halfArc = 0.42; // ~24° directional sector
+
+    ctx.save();
+    // Radial red sector glow toward distant contacts
+    const grad = ctx.createRadialGradient(cx, cy, radius * 0.34, cx, cy, radius);
+    grad.addColorStop(0, 'rgba(255, 36, 30, 0)');
+    grad.addColorStop(0.62, `rgba(255, 42, 36, ${(0.2 * flashAlpha).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(255, 48, 40, ${(0.56 * flashAlpha).toFixed(3)})`);
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, radius, ang - halfArc, ang + halfArc);
+    ctx.closePath();
+    ctx.fill();
+
+    // Thick pulsing red rim arc along radar perimeter
+    ctx.strokeStyle = `rgba(255, 58, 48, ${flashAlpha.toFixed(3)})`;
+    ctx.lineWidth = detailed ? 6.5 : 4.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius - (detailed ? 3.5 : 2.2), ang - halfArc, ang + halfArc);
+    ctx.stroke();
+
+    // Outward-pointing red directional beacon chevron
+    const tipR = radius - (detailed ? 7 : 4);
+    const baseR = tipR - (detailed ? 13 : 7.5);
+    const wingSpan = detailed ? 8.5 : 5;
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+    const perpX = -sinA;
+    const perpY = cosA;
+
+    ctx.fillStyle = `rgba(255, 95, 86, ${Math.min(1, flashAlpha + 0.12).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.moveTo(cx + cosA * tipR, cy + sinA * tipR);
+    ctx.lineTo(cx + cosA * baseR + perpX * wingSpan, cy + sinA * baseR + perpY * wingSpan);
+    ctx.lineTo(cx + cosA * baseR - perpX * wingSpan, cy + sinA * baseR - perpY * wingSpan);
+    ctx.closePath();
+    ctx.fill();
+
+    if (detailed) {
+      const brgStr = formatDeg(radToCompass(scenarioState.distantBearingRad));
+      const distKm = (scenarioState.distantDistM / 1000).toFixed(1);
+      const labelR = radius * 0.72;
+      const lx = cx + cosA * labelR;
+      const ly = cy + sinA * labelR;
+      ctx.font = 'bold 11.5px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = `rgba(255, 130, 122, ${Math.max(0.45, flashAlpha).toFixed(3)})`;
+      ctx.fillText(`MORE TARGETS BRG ${brgStr}`, lx, ly - 7);
+      ctx.font = '10px Consolas, monospace';
+      ctx.fillText(`(${distKm} KM — EXPLORE)`, lx, ly + 7);
+      ctx.textBaseline = 'alphabetic';
+    }
+    ctx.restore();
+  }
 
   // Range rings (4 rings on detailed large plot, 3 on mini plot)
   const ringFracs = detailed ? [0.25, 0.5, 0.75, 1.0] : [0.33, 0.66, 1.0];
@@ -1586,20 +1943,16 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
     }
   }
 
-  // Plot ships at true compass positions
+  // Plot ships within immediate 2.8 km radar range at true compass positions
   for (const ship of ships) {
     if (ship.sunk) continue;
     const dx = ship.mesh.position.x - sub.pos.x;
     const dz = ship.mesh.position.z - sub.pos.z;
     const trueDist = Math.hypot(dx, dz);
-    let eastFrac = -dx / maxRange;
-    let northFrac = dz / maxRange;
-    const dSq = eastFrac * eastFrac + northFrac * northFrac;
-    if (dSq > 0.94) {
-      const len = Math.sqrt(dSq);
-      eastFrac = (eastFrac / len) * 0.96;
-      northFrac = (northFrac / len) * 0.96;
-    }
+    if (trueDist > maxRange) continue;
+
+    const eastFrac = -dx / maxRange;
+    const northFrac = dz / maxRange;
 
     const px = cx + eastFrac * radius;
     const py = cy - northFrac * radius;
@@ -1659,11 +2012,12 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
         : ship === lockedShip
         ? '#ffd166'
         : '#a8ffd4';
+      const roleBadge = ship.isTarget ? ' [TARGET]' : ' [ESCORT]';
       const stateBadge = ship.sinking
         ? ' [SINKING]'
         : isHuntingDD
         ? ` [${ship.aiState === 'PURSUE' ? 'PURSUING' : 'SEARCHING'}]`
-        : '';
+        : roleBadge;
       const titleTag = `${ship.spec.className.toUpperCase()}${stateBadge}`;
       ctx.fillText(titleTag, labelX, py - 3);
 
@@ -1715,8 +2069,44 @@ function updateTargetingAndHUD() {
   document.getElementById('hud-sunk-count').textContent = String(sub.shipsSunk);
   document.getElementById('hud-tonnage').textContent = `${sub.tonnageSunk.toLocaleString()} t`;
 
+  // Scenario target objective tracker
+  document.getElementById('hud-targets-progress').textContent =
+    `${scenarioState.targetsDestroyed} / ${scenarioState.totalTargets}`;
+  const objPct =
+    scenarioState.totalTargets > 0
+      ? Math.min(100, (scenarioState.targetsDestroyed / scenarioState.totalTargets) * 100)
+      : 0;
+  document.getElementById('hud-targets-bar').style.width = `${objPct}%`;
+
   const activeShips = ships.filter((s) => !s.sunk);
-  document.getElementById('hud-contacts-count').textContent = String(activeShips.length);
+  const localContacts = activeShips.filter(
+    (s) => sub.pos.distanceTo(s.mesh.position) <= RADAR_MAX_RANGE
+  );
+  document.getElementById('hud-contacts-count').textContent = String(localContacts.length);
+
+  // Sync radar panel & footer status for distant red directional bearing guidance
+  const miniRadarPanelEl = document.getElementById('mini-radar-panel');
+  const radarFooterEl = document.getElementById('radar-footer');
+  const submergedRadarStatusEl = document.getElementById('submerged-radar-status');
+  miniRadarPanelEl.classList.toggle('distant-alert', scenarioState.distantFlashActive);
+  radarFooterEl.classList.toggle('distant-alert', scenarioState.distantFlashActive);
+  if (submergedRadarStatusEl) {
+    submergedRadarStatusEl.classList.toggle('distant-alert', scenarioState.distantFlashActive);
+  }
+  if (scenarioState.distantFlashActive) {
+    const alertBrg = formatDeg(radToCompass(scenarioState.distantBearingRad));
+    const alertKm = (scenarioState.distantDistM / 1000).toFixed(1);
+    radarFooterEl.textContent = `MORE SHIPS: BRG ${alertBrg}`;
+    if (submergedRadarStatusEl) {
+      submergedRadarStatusEl.textContent =
+        `AREA CLEAR — MORE TARGETS BEARING ${alertBrg} (${alertKm} KM)`;
+    }
+  } else {
+    radarFooterEl.textContent = 'RANGE SCALE: 2.8 KM';
+    if (submergedRadarStatusEl) {
+      submergedRadarStatusEl.textContent = 'RANGE SCALE: 2.8 KM (NORTH-UP)';
+    }
+  }
 
   // Sub Hull Integrity & ASW Threat Status
   const hullEl = document.getElementById('hud-sub-hull');
@@ -1844,7 +2234,7 @@ function updateTargetingAndHUD() {
   const visibleMarkers = [];
 
   if (sub.isSubmergedView) {
-    // Track contact closest to submarine's bow heading line on the Hydrophone Plot
+    // Track local hydrophone contact (within 2.8 km) closest to submarine's bow heading line
     const subFwdX = Math.sin(sub.heading);
     const subFwdZ = Math.cos(sub.heading);
     let bestAngleDiff = Infinity;
@@ -1852,7 +2242,9 @@ function updateTargetingAndHUD() {
       if (ship.sunk) continue;
       const dx = ship.mesh.position.x - sub.pos.x;
       const dz = ship.mesh.position.z - sub.pos.z;
-      const len = Math.hypot(dx, dz) || 1;
+      const dist = Math.hypot(dx, dz);
+      if (dist > RADAR_MAX_RANGE) continue;
+      const len = dist || 1;
       const cosAng = THREE.MathUtils.clamp((dx * subFwdX + dz * subFwdZ) / len, -1, 1);
       const angDiff = Math.acos(cosAng);
       if (angDiff < bestAngleDiff) {
@@ -1883,8 +2275,9 @@ function updateTargetingAndHUD() {
 
       const zoomMult = ZOOM_LEVELS[sub.zoomIdx].mult;
       const withinTagRange = dist < 1350 * Math.sqrt(zoomMult);
+      const maxOpticalLockRange = RADAR_MAX_RANGE + (zoomMult - 1) * 320;
 
-      if (onScreen) {
+      if (onScreen && dist <= maxOpticalLockRange) {
         // Weight center screen proximity so aiming near a ship locks onto it smoothly
         const ndcDist = Math.hypot(projVec.x, projVec.y * 0.65);
         if (ndcDist < 0.45 && ndcDist < bestCenterDist) {
@@ -1896,7 +2289,8 @@ function updateTargetingAndHUD() {
           const sx = THREE.MathUtils.clamp((projVec.x * 0.5 + 0.5) * w, 95, w - 95);
           const sy = THREE.MathUtils.clamp((-projVec.y * 0.5 + 0.5) * h, 105, h - 140);
 
-          const statusTag = ship.sinking ? ' [SINKING]' : '';
+          const roleTag = ship.isTarget ? '' : ' [ESCORT]';
+          const statusTag = ship.sinking ? ' [SINKING]' : roleTag;
           ship.markerClassEl.textContent = `${ship.spec.className.toUpperCase()}${statusTag}`;
           ship.markerDistEl.textContent = `${Math.round(dist)} m`;
           ship.markerEl.classList.toggle('sinking', ship.sinking);
@@ -1955,7 +2349,9 @@ function updateTargetingAndHUD() {
 
     document.getElementById('target-name').textContent = lockedShip.name;
     document.getElementById('target-class').textContent = lockedShip.spec.className;
-    document.getElementById('target-category').textContent = lockedShip.spec.category;
+    document.getElementById('target-category').textContent = lockedShip.isTarget
+      ? `TARGET • ${lockedShip.spec.category}`
+      : 'ASW ESCORT';
     document.getElementById('target-distance').textContent = `${Math.round(dist)} m`;
     document.getElementById('target-specs').textContent =
       `${lockedShip.spec.length}m × ${lockedShip.spec.beam}m | ${lockedShip.spec.tonnage.toLocaleString()}t`;
@@ -2092,6 +2488,20 @@ function updateSubmarine(dt, time) {
   sub.pos.x += fwdX * sub.forwardSpeed * dt;
   sub.pos.z += fwdZ * sub.forwardSpeed * dt;
 
+  // Enforce Scenario Patrol Box boundary so submarine remains inside the boxed AO
+  if (scenarioState.boundaryWarnCooldown > 0) {
+    scenarioState.boundaryWarnCooldown -= dt;
+  }
+  const boxLimit = scenarioState.boxHalfSize;
+  if (Math.abs(sub.pos.x) > boxLimit || Math.abs(sub.pos.z) > boxLimit) {
+    sub.pos.x = THREE.MathUtils.clamp(sub.pos.x, -boxLimit, boxLimit);
+    sub.pos.z = THREE.MathUtils.clamp(sub.pos.z, -boxLimit, boxLimit);
+    if (scenarioState.boundaryWarnCooldown <= 0) {
+      scenarioState.boundaryWarnCooldown = 6.0;
+      addCombatLog('PATROL SECTOR BOUNDARY REACHED — TURN INWARD TO REMAIN IN AO.', 'hit');
+    }
+  }
+
   // Soft collision avoidance so submarine doesn't clip straight inside an afloat ship hull when inspecting super closely
   for (const ship of ships) {
     if (ship.sunk) continue;
@@ -2165,11 +2575,70 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+function updateDistantRadarGuidance() {
+  if (scenarioState.victoryPending || gamePhase !== 'PLAYING') {
+    scenarioState.distantFlashActive = false;
+    return;
+  }
+
+  let localTargetsAfloat = 0;
+  let nearestDistantTarget = null;
+  let nearestDistantDist = Infinity;
+
+  for (const ship of ships) {
+    if (ship.sunk) continue;
+    const dx = ship.mesh.position.x - sub.pos.x;
+    const dz = ship.mesh.position.z - sub.pos.z;
+    const dist = Math.hypot(dx, dz);
+
+    // Announce newly discovered contacts entering the 2.8 km hydrophone/radar scope
+    if (!ship.enteredLocalRadar && dist <= RADAR_MAX_RANGE) {
+      ship.enteredLocalRadar = true;
+      const brg = formatDeg(radToCompass(Math.atan2(dx, dz)));
+      const tag = ship.isTarget ? 'TARGET CONTACT' : 'ESCORT CONTACT';
+      addCombatLog(
+        `HYDROPHONE ${tag}: ${ship.spec.className.toUpperCase()} BEARING ${brg} (${Math.round(dist)}m)`
+      );
+      sound.playSonarPing();
+    }
+
+    if (!ship.isTarget || ship.sinking) continue;
+
+    if (dist <= RADAR_MAX_RANGE) {
+      localTargetsAfloat += 1;
+    } else if (dist < nearestDistantDist) {
+      nearestDistantDist = dist;
+      nearestDistantTarget = ship;
+    }
+  }
+
+  if (localTargetsAfloat === 0 && nearestDistantTarget) {
+    const dx = nearestDistantTarget.mesh.position.x - sub.pos.x;
+    const dz = nearestDistantTarget.mesh.position.z - sub.pos.z;
+    const bearingYaw = Math.atan2(dx, dz);
+    const wasActive = scenarioState.distantFlashActive;
+
+    scenarioState.distantFlashActive = true;
+    scenarioState.distantBearingRad = bearingYaw;
+    scenarioState.distantCanvasAngle = Math.atan2(-dz, -dx);
+    scenarioState.distantDistM = nearestDistantDist;
+
+    if (!wasActive) {
+      const brgStr = formatDeg(radToCompass(bearingYaw));
+      sound.playRadarBearingAlert();
+      addCombatLog(
+        `IMMEDIATE AREA CLEARED — RADAR FLASHING RED TOWARD MORE SHIPS (BRG ${brgStr})!`,
+        'hit'
+      );
+    }
+  } else {
+    scenarioState.distantFlashActive = false;
+  }
+}
+
 // --- Main Animation Loop ---
 let lastTime = performance.now();
 let clockTime = 0;
-let spawnCheckTimer = 2.0;
-let escortSpawnTimer = 14.0;
 const damageFlashEl = document.getElementById('damage-flash');
 
 function animate(now) {
@@ -2190,7 +2659,12 @@ function animate(now) {
     return;
   }
 
-  if (isPaused || isQuitConfirmOpen || gamePhase === 'GAMEOVER') {
+  if (
+    isPaused ||
+    isQuitConfirmOpen ||
+    gamePhase === 'GAMEOVER' ||
+    gamePhase === 'VICTORY'
+  ) {
     if (sub.damageFlash > 0) {
       sub.damageFlash = Math.max(0, sub.damageFlash - dt * 1.4);
       damageFlashEl.style.opacity = String(sub.damageFlash);
@@ -2206,10 +2680,19 @@ function animate(now) {
     damageFlashEl.style.opacity = String(sub.damageFlash);
   }
 
+  if (scenarioState.victoryPending) {
+    scenarioState.victoryTimer -= dt;
+    if (scenarioState.victoryTimer <= 0) {
+      triggerVictory();
+      renderer.render(scene, camera);
+      return;
+    }
+  }
+
   updateSubmarine(dt, clockTime);
   updateIncomingAttacks(dt, clockTime);
 
-  // Update Ships & cleanup far/sunk vessels
+  // Update Ships within their patrol boxes & remove fully sunk vessels
   const shipCallbacks = {
     getCamDist: (pos) => sub.pos.distanceTo(pos),
     onBlastShake: (camDist, mult = 1.0) => {
@@ -2219,8 +2702,7 @@ function animate(now) {
       );
     },
     onCookoffFatal: (s) => {
-      sub.shipsSunk += 1;
-      sub.tonnageSunk += s.spec.tonnage;
+      recordShipDestroyed(s);
       addCombatLog(
         `${s.name} FUEL FIRES REACHED MAIN CARGO BUNKERS!`,
         'sink'
@@ -2243,45 +2725,19 @@ function animate(now) {
     const ship = ships[i];
     if (ship.spec.id === 'DESTROYER') {
       updateDestroyerAI(ship, dt, clockTime);
+    } else {
+      updateShipPatrolBox(ship, dt);
     }
     ship.update(dt, clockTime, effects, shipCallbacks);
 
-    const dist = sub.pos.distanceTo(ship.mesh.position);
-    const despawnDist = ship.spec.id === 'DESTROYER' && ship.aiState === 'PURSUE' ? 5200 : 3600;
-    if (ship.sunk || (dist > despawnDist && !ship.sinking)) {
+    if (ship.sunk) {
       scene.remove(ship.mesh);
       if (ship.markerEl) ship.markerEl.remove();
       ships.splice(i, 1);
     }
   }
 
-  // Maintain selected quarry ships in the patrol sector
-  spawnCheckTimer -= dt;
-  if (spawnCheckTimer <= 0) {
-    spawnCheckTimer = 7.5;
-    const pool = getSelectedQuarryPool();
-    const onlyDestroyersSelected = pool.length === 1 && pool[0] === 'DESTROYER';
-    if (!onlyDestroyersSelected) {
-      const afloatQuarry = ships.filter((s) => !s.sunk && !s.sinking && s.role === 'QUARRY').length;
-      if (afloatQuarry < MAX_QUARRY_SHIPS) {
-        spawnReplacementQuarryShip();
-      }
-    }
-  }
-
-  // Maintain Escort / Hunter Destroyer density according to difficulty slider
-  escortSpawnTimer -= dt;
-  if (escortSpawnTimer <= 0) {
-    const diffNorm = scenarioConfig.difficulty / 100;
-    escortSpawnTimer = THREE.MathUtils.lerp(36.0, 14.0, diffNorm);
-    const prof = getDifficultyProfile(scenarioConfig.difficulty);
-    const afloatDestroyers = ships.filter(
-      (s) => !s.sunk && !s.sinking && s.spec.id === 'DESTROYER'
-    ).length;
-    if (afloatDestroyers < prof.escortCount) {
-      spawnReplacementEscortDestroyer();
-    }
-  }
+  updateDistantRadarGuidance();
 
   // Update Torpedoes & collisions
   for (let i = torpedoes.length - 1; i >= 0; i--) {

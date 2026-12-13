@@ -488,4 +488,61 @@ export class SoundEngine {
     noise.start(now);
     noise.stop(now + 1.1);
   }
+
+  // Tactical two-tone radar bearing alert when local area is cleared and distant targets remain
+  playRadarBearingAlert() {
+    this.init();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    for (const [offset, freq] of [
+      [0, 880],
+      [0.16, 1175],
+    ]) {
+      const t0 = now + offset;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.14, t0 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.15);
+    }
+  }
+
+  // Naval sonar chime chord on scenario victory
+  playVictoryFanfare() {
+    this.init();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const notes = [
+      [0.0, 523.25, 0.45],
+      [0.14, 659.25, 0.45],
+      [0.28, 783.99, 0.5],
+      [0.44, 1046.5, 1.1],
+    ];
+    for (const [offset, freq, dur] of notes) {
+      const t0 = now + offset;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.18, t0 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.05);
+    }
+  }
 }

@@ -97,15 +97,15 @@
             </div>
           </div>
 
-          <!-- STEP 3: Difficulty Slider (Destroyer Density & Deadliness) -->
+          <!-- STEP 3: Difficulty Slider (Destroyer Density, Patrol Box & Winning Conditions) -->
           <div id="scenario-step-3" class="scenario-step hidden">
-            <h2 class="scenario-heading">Destroyer Threat &amp; Difficulty</h2>
-            <p class="scenario-sub">Adjust enemy destroyer patrol density and anti-submarine deadliness:</p>
+            <h2 class="scenario-heading">Difficulty &amp; Scenario Briefing</h2>
+            <p class="scenario-sub">Adjust patrol difficulty, enemy destroyer threat, and scenario search area:</p>
 
             <div class="slider-block">
               <div class="slider-end-labels">
-                <span>PASSIVE ESCORTS</span>
-                <span>BALANCED PATROL</span>
+                <span>EASY (LOCAL VICINITY)</span>
+                <span>BALANCED EXPLORATION</span>
                 <span>MAXIMUM LETHALITY</span>
               </div>
               <input
@@ -119,18 +119,42 @@
               />
               <div class="threat-metrics-row">
                 <div class="threat-metric">
+                  <span class="tm-label">PATROL AREA</span>
+                  <span class="tm-val" id="diff-area-val">EXTENDED SECTOR BOX</span>
+                </div>
+                <div class="threat-metric">
+                  <span class="tm-label">TARGET SHIPS</span>
+                  <span class="tm-val" id="diff-targets-val">4 SHIPS (2 LOCAL + 2 OUTER)</span>
+                </div>
+                <div class="threat-metric">
                   <span class="tm-label">DESTROYER DENSITY</span>
                   <span class="tm-val" id="diff-density-val">MODERATE (2 ESCORTS)</span>
                 </div>
                 <div class="threat-metric">
-                  <span class="tm-label">DEADLINESS</span>
+                  <span class="tm-label">ASW DEADLINESS</span>
                   <span class="tm-val" id="diff-deadliness-val">STANDARD ASDIC &amp; CHARGES</span>
                 </div>
               </div>
             </div>
 
+            <div class="scenario-briefing-box" id="scenario-briefing-box">
+              <div class="briefing-header">
+                <span>SCENARIO DESCRIPTION &amp; WINNING CONDITIONS</span>
+                <span class="briefing-mode-pill" id="scenario-mode-pill">EXPLORATION MODE</span>
+              </div>
+              <p class="briefing-desc" id="scenario-desc-text">
+                Boxed sector patrol engaging selected target vessels under active destroyer escort.
+              </p>
+              <div class="briefing-win-row">
+                <span class="win-label">WINNING CONDITION:</span>
+                <span class="win-text" id="scenario-win-text">
+                  Destroy all 4 target ships. Only 2 start in your immediate vicinity — once cleared, follow the flashing red radar indicator to explore outside the immediate area and destroy the rest.
+                </span>
+              </div>
+            </div>
+
             <div class="difficulty-effect-box" id="difficulty-message-box">
-              <div class="effect-label">TACTICAL IMPACT</div>
+              <div class="effect-label">ASW TACTICAL IMPACT</div>
               <p id="difficulty-message">
                 Balanced destroyer patrols. Escorts actively ping sonar and drop depth charges, but deep evasive maneuvers can shake them.
               </p>
@@ -138,7 +162,7 @@
 
             <div class="scenario-actions">
               <button type="button" id="step3-back-btn" class="tactical-btn">Back</button>
-              <button type="button" id="step3-next-btn" class="tactical-btn primary">Next</button>
+              <button type="button" id="step3-next-btn" class="tactical-btn primary">Start Patrol</button>
             </div>
           </div>
         </div>
@@ -217,6 +241,15 @@
         <!-- Top-Left Mission & Score Summary -->
         <div class="hud-panel mission-panel">
           <div class="panel-header">PERISCOPE ATTACK CONSOLE</div>
+          <div class="objective-banner" id="hud-objective-banner">
+            <div class="obj-top-row">
+              <span class="obj-label">TARGET SHIPS</span>
+              <span class="obj-count" id="hud-targets-progress">0 / 2</span>
+            </div>
+            <div class="obj-bar-track">
+              <div class="obj-bar-fill" id="hud-targets-bar" style="width: 0%"></div>
+            </div>
+          </div>
           <div class="stat-grid">
             <div class="stat-cell">
               <span class="stat-label">SHIPS SUNK</span>
@@ -227,7 +260,7 @@
               <span class="stat-value" id="hud-tonnage">0 t</span>
             </div>
             <div class="stat-cell">
-              <span class="stat-label">CONTACTS</span>
+              <span class="stat-label">LOCAL CONTACTS</span>
               <span class="stat-value" id="hud-contacts-count">0</span>
             </div>
             <div class="stat-cell">
@@ -323,7 +356,7 @@
               </div>
             </div>
             <div class="submerged-footer">
-              <span>RANGE SCALE: 2.8 KM (NORTH-UP)</span>
+              <span id="submerged-radar-status">RANGE SCALE: 2.8 KM (NORTH-UP)</span>
               <span>STEER WITH <kbd>A</kbd><kbd>D</kbd> • THROTTLE <kbd>W</kbd><kbd>S</kbd> • SONAR PING <kbd>P</kbd></span>
             </div>
           </div>
@@ -364,11 +397,40 @@
           </div>
         </div>
 
+        <!-- Scenario Victory / Patrol Accomplished Overlay -->
+        <div id="victory-overlay" class="hidden">
+          <div class="victory-box">
+            <div class="victory-eyebrow">PATROL OBJECTIVES ACCOMPLISHED</div>
+            <div class="victory-title">VICTORY — SECTOR CLEARED</div>
+            <p class="victory-summary" id="victory-summary">All target vessels in the patrol box have been destroyed.</p>
+            <div class="victory-stats">
+              <div class="vic-stat">
+                <span>TARGETS DESTROYED</span>
+                <strong id="vic-targets-sunk">0 / 0</strong>
+              </div>
+              <div class="vic-stat">
+                <span>TOTAL SHIPS SUNK</span>
+                <strong id="vic-ships-sunk">0</strong>
+              </div>
+              <div class="vic-stat">
+                <span>TONNAGE SUNK</span>
+                <strong id="vic-tonnage-sunk">0 t</strong>
+              </div>
+              <div class="vic-stat">
+                <span>HULL INTEGRITY</span>
+                <strong id="vic-hull-left">100%</strong>
+              </div>
+            </div>
+            <div class="victory-divider"></div>
+            <p class="victory-prompt">Press any key or mouse button to return to start screen</p>
+          </div>
+        </div>
+
         <!-- Bottom-Left Surface Sonar / Radar Scope -->
         <div class="hud-panel radar-panel" id="mini-radar-panel">
           <div class="panel-header">HYDROPHONE &amp; SURFACE PLOT</div>
           <canvas id="radar-canvas" width="180" height="180"></canvas>
-          <div class="radar-footer">RANGE SCALE: 2.8 KM</div>
+          <div class="radar-footer" id="radar-footer">RANGE SCALE: 2.8 KM</div>
         </div>
 
         <!-- Bottom-Center Torpedo Fire Control & Submarine Helm -->

@@ -9,13 +9,19 @@ This is a work in progress! Use at your own risk!
 
 - **Title Screen & 3-Step Scenario Configurator:**
   - Launches on the **Sub Hunter by Gary Lucero** title screen over a live 3D ocean viewport (*press any key or click to start*).
-  - **Step 1 — Category Selector:** Choose from `Civilian`, `Transport`, `Military`, or `Mixed` theater operations.
+  - **Step 1 — Category Selector:** Choose from `Civilian`, `Transport`, `Military`, or `Mixed` theater operations, with intel notes on boxed patrol objectives.
   - **Step 2 — Target Ship Selector:** Pick one or more specific ship classes from the chosen category (or from all 9 classes in `Mixed`) using checkboxes with quick `Select All` / `Clear` helpers.
-  - **Step 3 — Destroyer Threat & Difficulty Slider:** Adjusts enemy destroyer patrol density (`1` to `4` escort/hunter-killer warships) and ASW deadliness, displaying live tactical impact briefings—ranging from *"Once you submerge, destroyers will abandon the search."* at minimum difficulty to *"Destroyers will relentlessly pursue you until you are dead."* at maximum lethality.
+  - **Step 3 — Difficulty & Scenario Briefing:** Displays live `PATROL AREA`, `TARGET SHIPS`, `DESTROYER DENSITY` (`1` to `4` escort/hunter-killer warships), and `ASW DEADLINESS` metrics alongside a dynamic **Scenario Description & Winning Conditions** briefing and ASW tactical impact summary—ranging from *"Once you submerge, destroyers will abandon the search."* at minimum difficulty to *"Destroyers will relentlessly pursue you until you are dead."* at maximum lethality.
+- **Boxed Scenarios, Red Radar Bearing Guidance & Victory Screen:**
+  - Every patrol is a bounded, winnable scenario within a tactical patrol box (visible as a dashed boundary on the radar when approached) with a finite roster of mission target ships (`[TARGET]`) and destroyer escorts (`[ESCORT]`):
+    - **Easy Modes (`0–37`):** Compact `6×6 km` local patrol box with `2`–`3` target ships all operating in your **immediate vicinity** (within the `2.8 km` radar scope)—no outer-sector exploration required.
+    - **Harder Modes (`38–100`):** Extended `15×15 km` to `16.4×16.4 km` theater patrol box with `4`, `6`, or `8` target ships (`2` in your immediate vicinity and `2`–`6` stationed across `1`–`3` distant outer sectors beyond `2.8 km`, each screened by escort destroyers).
+  - **Flashing Red Directional Radar Guidance:** Vessels outside your `2.8 km` immediate radar range remain off-scope until discovered. Once all target ships in your immediate area are destroyed and more remain further out, both the periscope-depth radar (`45 ft`) and full-screen submerged hydrophone plot (`200 ft`) **flash red** with a pulsing directional sector wedge, outer rim arc, outward chevron pointer, and live compass bearing (`MORE SHIPS: BRG XXX°`) showing where to explore next.
+  - **Winning Screen:** Destroying all mission target ships triggers a synthesized victory fanfare and opens the **Victory — Sector Cleared** screen with patrol statistics (targets destroyed, total ships sunk, tonnage sunk, and remaining hull integrity). Press **any key or mouse button** on the winning screen to return to the start screen.
 - **Authentic Periscope Optics, Deep-Dive Plot & HUD:**
   - Circular optical viewport with stadia rangefinder reticle, sliding compass bearing tape, and 3-stage magnification (`1.0x WIDE`, `2.5x MED`, `5.0x TELE`).
-  - **Optical Target Telemetry:** Aiming near a vessel displays its name, ship class, category, live range (`m`), dimensions/displacement, speed/course, fire-control lead indicator, and hull integrity.
-  - **North-Up Hydrophone & Surface Plot (`45 ft` & `200 ft`):** `2.8 km` tactical sonar/surface scope displaying your submarine's live heading, periscope viewing cone, active torpedoes, distant contacts, hostile ASDIC sonar pulses, `[PURSUING]` / `[SEARCHING]` destroyer tags, and depth-charge shockwave rings. Diving to `200 ft` switches to a full-center tactical hydrophone station with a live depth & pressure-hull gauge.
+  - **Mission Console & Optical Target Telemetry:** Live `TARGET SHIPS` progress bar (`X / Y`) and `LOCAL CONTACTS` counter on the attack console; aiming near a vessel displays its name, ship class, `[TARGET]` / `ASW ESCORT` role, live range (`m`), dimensions/displacement, speed/course, fire-control lead indicator, and hull integrity.
+  - **North-Up Hydrophone & Surface Plot (`45 ft` & `200 ft`):** `2.8 km` tactical sonar/surface scope displaying your submarine's live heading, periscope viewing cone, active torpedoes, local contacts, patrol box boundaries, flashing red distant-target bearing arcs, hostile ASDIC sonar pulses, `[TARGET]` / `[ESCORT]` / `[PURSUING]` / `[SEARCHING]` tags, and depth-charge shockwave rings. Diving to `200 ft` switches to a full-center tactical hydrophone station with a live depth & pressure-hull gauge.
 - **9 Detailed Procedural 3D Ship Classes (Across 3 Categories):**
   - **Civilian:**
     - **Coastal Fishing Trawler** (`54m` | `1,250t` | `12 kts` | 1 hit) — Forward wheelhouse, winch drum, and stern A-frame trawl gantry.
@@ -51,14 +57,15 @@ This is a work in progress! Use at your own risk!
 | `Z` / Mouse Wheel | Cycle Periscope Optical Zoom (`1.0x` / `2.5x` / `5.0x`) |
 | `←` / `→` or Mouse Drag | Pan Periscope Independently (`C` to re-center on bow) |
 | `P` | Manual Sonar Ping |
+| Any Key / Mouse Button *(on Start or Victory Screen)* | Begin Scenario Setup *(from Start Screen)* / Return to Start Screen *(from Victory Screen)* |
 
 ## Tech Stack
 
 - **Vite** — Dev server and production ES module bundler
-- **Vanilla JavaScript (ES Modules)** — Core game loop, physics, collision detection, scenario configurator, and Destroyer ASW AI
+- **Vanilla JavaScript (ES Modules)** — Core game loop, physics, collision detection, boxed scenario configurator, patrol-sector steering, and Destroyer ASW AI
 - **Three.js (WebGL) & Custom GLSL Shaders** — Multi-wave ocean surface shader with CPU-matched buoyancy, atmospheric sky/cloud dome, procedural lofted `BufferGeometry` ship hulls, and `CanvasTexture` steel plating, decks, portholes, and hull numbers
-- **HTML5 / CSS3 / SVG / 2D Canvas** — Title & scenario wizard overlays, periscope stadia reticle, telemetry panels, compass strip, and North-Up hydrophone/radar plots
-- **Web Audio API** — 100% procedural real-time synthesized audio (engine rumble, friendly & hostile ASDIC sonar pings, ballast dive alarms, pneumatic torpedo launches, shell splashes, underwater depth-charge blasts, hull groans, and multi-layered explosions)
+- **HTML5 / CSS3 / SVG / 2D Canvas** — Title, scenario briefing & victory overlays, periscope stadia reticle, telemetry panels, compass strip, and North-Up hydrophone/radar plots with directional bearing guidance
+- **Web Audio API** — 100% procedural real-time synthesized audio (engine rumble, friendly & hostile ASDIC sonar pings, radar bearing alerts, victory fanfare, ballast dive alarms, pneumatic torpedo launches, shell splashes, underwater depth-charge blasts, hull groans, and multi-layered explosions)
 
 ## Getting Started
 
