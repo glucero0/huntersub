@@ -489,6 +489,73 @@ export class SoundEngine {
     noise.stop(now + 1.1);
   }
 
+  // Heavy steel-on-steel hull collision crunch, structural thud & screech
+  playHullCollision(severity = 0.6) {
+    this.init();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const sev = Math.max(0.25, Math.min(1.0, severity));
+
+    // 1. Deep structural hull impact thud
+    const thud = this.ctx.createOscillator();
+    const thudGain = this.ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(98 + sev * 30, now);
+    thud.frequency.exponentialRampToValueAtTime(26, now + 0.65);
+    thudGain.gain.setValueAtTime(0.75 * sev, now);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+    thud.connect(thudGain);
+    thudGain.connect(this.masterGain);
+    thud.start(now);
+    thud.stop(now + 0.75);
+
+    // 2. Crushing steel & turbulent water-surge burst
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.createNoiseBuffer(1.4);
+    const nFilter = this.ctx.createBiquadFilter();
+    nFilter.type = 'bandpass';
+    nFilter.frequency.setValueAtTime(780 + sev * 520, now);
+    nFilter.frequency.exponentialRampToValueAtTime(140, now + 1.1);
+    nFilter.Q.value = 1.1;
+
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.01, now);
+    nGain.gain.linearRampToValueAtTime(0.72 * sev, now + 0.025);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+    noise.connect(nFilter);
+    nFilter.connect(nGain);
+    nGain.connect(this.masterGain);
+    noise.start(now);
+    noise.stop(now + 1.25);
+
+    // 3. Tortured metallic hull plate screech / groan
+    for (const [fStart, fEnd] of [
+      [315, 142],
+      [468, 198],
+    ]) {
+      const osc = this.ctx.createOscillator();
+      const mFilter = this.ctx.createBiquadFilter();
+      const mGain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(fStart, now + 0.015);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, now + 0.85);
+
+      mFilter.type = 'bandpass';
+      mFilter.frequency.setValueAtTime(420, now + 0.015);
+      mFilter.Q.value = 3.8;
+
+      mGain.gain.setValueAtTime(0.001, now);
+      mGain.gain.linearRampToValueAtTime(0.18 * sev, now + 0.06);
+      mGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+
+      osc.connect(mFilter);
+      mFilter.connect(mGain);
+      mGain.connect(this.masterGain);
+      osc.start(now + 0.015);
+      osc.stop(now + 0.95);
+    }
+  }
+
   // Tactical two-tone radar bearing alert when local area is cleared and distant targets remain
   playRadarBearingAlert() {
     this.init();
