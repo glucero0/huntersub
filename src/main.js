@@ -174,9 +174,30 @@ const PERISCOPE_DEPTH_FT = 45;
 const DIVE_DEPTH_FT = 200;
 const SUBMERGED_VIEW_THRESHOLD_FT = 62;
 
+// --- Submarine Hydrodynamic Handling Constants ---
+const SUB_HANDLING = {
+  longAccelRate: 1.55,      // longitudinal thrust/drag response under power (1/s)
+  longCoastDrag: 0.82,      // streamlined water drag when coasting at ALL STOP (1/s)
+  rudderFormDrag: 0.09,     // longitudinal drag from a hard-over rudder (1/s at full throw)
+  rudderSlewRate: 2.2,      // hydraulic rudder deflection rate (full throw in ~0.45s)
+  rudderCenterRate: 2.6,    // hydraulic rudder return-to-amidships rate (~0.38s)
+  steeragewaySpeed: 2.4,    // water flow (m/s, ~4.7 kts) needed for solid rudder bite
+  minTurnRadius: 28.0,      // tightest hydrodynamic turning radius at slow speed (m)
+  maxTurnRate: 0.56,        // asymptotic yaw rate cap at flank flow (rad/s)
+  aheadPropWash: 0.11,      // slipstream over rudder from excess ahead screw thrust
+  reverseRudderEff: 0.6,    // reduced rudder authority when backing astern
+  baseYawInertiaRate: 1.15, // hull rotational inertia / water damping in low flow (1/s)
+  flowYawInertiaRate: 0.75, // extra rotational responsiveness at full water flow (1/s)
+  rudderSideKick: 0.11,     // outward stern-kick lateral accel per (m/s * full rudder)
+  lateralDragLinear: 1.65,  // linear keel/broadside water resistance opposing drift (1/s)
+  lateralDragQuad: 0.14,    // quadratic broadside water resistance limiting high-speed slide (1/m)
+};
+
 // --- Submarine State ---
 const sub = {
   pos: new THREE.Vector3(0, 0, 0),
+  velX: 0,              // world-space X velocity including leeway/drift (m/s)
+  velZ: 0,              // world-space Z velocity including leeway/drift (m/s)
   heading: 0,           // radians; 0 = +Z (Compass 000°), decreases clockwise
   periscopeOffset: 0,   // independent periscope pan offset relative to sub bow
   pitch: 0.01,          // slight vertical elevation control
@@ -185,11 +206,12 @@ const sub = {
   isSubmergedView: false,
   throttleSpeed: 0,     // persistent target speed set via W / S (m/s)
   stopDetentTimer: 0,   // brief pause at 0 m/s when crossing ALL STOP
-  forwardSpeed: 0,      // actual current hull speed (m/s)
-  strafeSpeed: 0,       // m/s
+  forwardSpeed: 0,      // longitudinal hull speed along keel (m/s)
+  strafeSpeed: 0,       // lateral leeway/drift speed across beam (+starboard, m/s)
   maxForwardSpeed: 34,  // flank ahead speed for open-ocean hunting
   maxReverseSpeed: 17,  // full astern speed
-  turnVelocity: 0,
+  rudderAngle: 0,       // normalized rudder deflection [-1 starboard .. +1 port]
+  turnVelocity: 0,      // yaw angular velocity (rad/s)
   zoomIdx: 0,
   currentFov: BASE_FOV,
   shakeIntensity: 0,
@@ -749,7 +771,7 @@ function closeQuitConfirm() {
     if (wasPausedBeforeQuit && isPaused) {
       document.getElementById('pause-overlay').classList.remove('hidden');
     } else {
-      sound.updateSubMovement(sub.forwardSpeed / sub.maxForwardSpeed);
+      sound.updateSubMovement(Math.hypot(sub.velX, sub.velZ) / sub.maxForwardSpeed);
     }
   }
 }
@@ -1020,6 +1042,8 @@ function startScenarioPatrol() {
 
   // Reset Submarine State
   sub.pos.set(0, 0, 0);
+  sub.velX = 0;
+  sub.velZ = 0;
   sub.heading = 0;
   sub.periscopeOffset = 0;
   sub.pitch = 0.01;
@@ -1029,6 +1053,8 @@ function startScenarioPatrol() {
   sub.throttleSpeed = 0;
   sub.stopDetentTimer = 0;
   sub.forwardSpeed = 0;
+  sub.strafeSpeed = 0;
+  sub.rudderAngle = 0;
   sub.turnVelocity = 0;
   sub.zoomIdx = 0;
   camera.fov = BASE_FOV;
@@ -1232,8 +1258,8 @@ function updateDestroyerAI(ship, dt, time) {
         ship.searchTimer = THREE.MathUtils.lerp(6.5, 42.0, diffNorm);
       }
     } else {
-      // Submerged at 200 ft: detection depends on noise (throttle speed), proximity & difficulty
-      const speedNoise = Math.abs(sub.forwardSpeed) / sub.maxForwardSpeed;
+      // Submerged at 200 ft: detection depends on noise (hull speed through water), proximity & difficulty
+      const speedNoise = Math.min(1, Math.hypot(sub.velX, sub.velZ) / sub.maxForwardSpeed);
       const asdicRange =
         abandonOnSubmerge
           ? 0
@@ -2027,6 +2053,22 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
     }
   }
 
+  // True course-over-ground velocity vector (shows leeway/drift divergence from bow heading in turns)
+  const subWaterSpeed = Math.hypot(sub.velX, sub.velZ);
+  if (subWaterSpeed > 0.8) {
+    const cogClock = Math.atan2(-sub.velZ, -sub.velX);
+    const speedFrac = Math.min(1, subWaterSpeed / sub.maxForwardSpeed);
+    const vecLen = (detailed ? 20 : 10) + speedFrac * (detailed ? 36 : 16);
+    ctx.save();
+    ctx.strokeStyle = detailed ? 'rgba(110, 240, 255, 0.72)' : 'rgba(110, 240, 255, 0.58)';
+    ctx.lineWidth = detailed ? 2.0 : 1.3;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(cogClock) * vecLen, cy + Math.sin(cogClock) * vecLen);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Player submarine icon at center — rotates live as A and D turn the submarine!
   const subScale = detailed ? 1.65 : 1.0;
   ctx.save();
@@ -2471,22 +2513,89 @@ function updateSubmarine(dt, time) {
     if (keys.has('ArrowRight')) sub.periscopeOffset -= panSpeed * dt;
   }
 
-  // Smooth submarine hull inertia toward persistent throttle setting
-  sub.forwardSpeed = THREE.MathUtils.lerp(sub.forwardSpeed, sub.throttleSpeed, dt * 2.2);
-  if (sub.throttleSpeed === 0 && Math.abs(sub.forwardSpeed) < 0.08) {
-    sub.forwardSpeed = 0;
+  // 1. Rudder Actuator Deflection (hydraulic helm travel time)
+  const rudderRate = turnInput !== 0 ? SUB_HANDLING.rudderSlewRate : SUB_HANDLING.rudderCenterRate;
+  const rudderStep = rudderRate * dt;
+  if (Math.abs(turnInput - sub.rudderAngle) <= rudderStep) {
+    sub.rudderAngle = turnInput;
+  } else {
+    sub.rudderAngle += Math.sign(turnInput - sub.rudderAngle) * rudderStep;
   }
 
-  // Responsive rudder turning via A and D
-  const maxTurnRate = 0.85;
-  sub.turnVelocity = THREE.MathUtils.lerp(sub.turnVelocity, turnInput * maxTurnRate, dt * 5.0);
+  // 2. Speed-Dependent Turning & Angular Inertia
+  // Water flow over the stern rudder comes from longitudinal hull velocity plus a small ahead screw slipstream.
+  const aheadSlip =
+    sub.throttleSpeed > 0
+      ? Math.max(0, sub.throttleSpeed - Math.max(0, sub.forwardSpeed)) * SUB_HANDLING.aheadPropWash
+      : 0;
+  const rawFlow = sub.forwardSpeed + aheadSlip;
+  const rudderFlow = rawFlow >= 0 ? rawFlow : rawFlow * SUB_HANDLING.reverseRudderEff;
+  const absFlow = Math.abs(rudderFlow);
+
+  // Rudder lift builds quadratically through steerageway, then widens turning radius at higher speeds:
+  // R(u) = |u| / |omega| grows from ~40m at tactical maneuvering speed to ~70m+ at flank speed.
+  const radiusAtFlow = Math.hypot(
+    SUB_HANDLING.minTurnRadius,
+    absFlow / SUB_HANDLING.maxTurnRate
+  );
+  const flowDenominator =
+    SUB_HANDLING.steeragewaySpeed * SUB_HANDLING.minTurnRadius + absFlow * radiusAtFlow;
+  const targetTurnRate =
+    flowDenominator > 0
+      ? sub.rudderAngle * ((rudderFlow * absFlow) / flowDenominator)
+      : 0;
+
+  // Hull angular inertia resists instant rotation; yaw authority scales with water flow over stern planes
+  const flowRatio = Math.min(1, absFlow / sub.maxForwardSpeed);
+  const yawInertiaRate =
+    SUB_HANDLING.baseYawInertiaRate + SUB_HANDLING.flowYawInertiaRate * flowRatio;
+  sub.turnVelocity += (targetTurnRate - sub.turnVelocity) * (1 - Math.exp(-yawInertiaRate * dt));
+  if (Math.abs(targetTurnRate) < 0.0005 && Math.abs(sub.turnVelocity) < 0.0008) {
+    sub.turnVelocity = 0;
+  }
+
   sub.heading += sub.turnVelocity * dt;
 
+  // 3. Leeway, Drift & Longitudinal Hull Dynamics
+  // Project existing world-space momentum onto the newly rotated hull axes so the hull
+  // naturally carries lateral drift outward through turns rather than pivoting on a point.
   const fwdX = Math.sin(sub.heading);
   const fwdZ = Math.cos(sub.heading);
+  const rightX = -Math.cos(sub.heading);
+  const rightZ = Math.sin(sub.heading);
 
-  sub.pos.x += fwdX * sub.forwardSpeed * dt;
-  sub.pos.z += fwdZ * sub.forwardSpeed * dt;
+  let longSpeed = sub.velX * fwdX + sub.velZ * fwdZ;
+  let latSpeed = sub.velX * rightX + sub.velZ * rightZ;
+
+  // Longitudinal propulsion & drag (including induced form drag from a deflected rudder)
+  const longRate =
+    Math.abs(sub.throttleSpeed) > 0.05 ? SUB_HANDLING.longAccelRate : SUB_HANDLING.longCoastDrag;
+  longSpeed += (sub.throttleSpeed - longSpeed) * (1 - Math.exp(-longRate * dt));
+  longSpeed *= Math.exp(-Math.abs(sub.rudderAngle) * SUB_HANDLING.rudderFormDrag * dt);
+  if (sub.throttleSpeed === 0 && Math.abs(longSpeed) < 0.05) {
+    longSpeed = 0;
+  }
+
+  // Stern-rudder side force kicks the stern outward, while broadside water resistance damps lateral drift
+  latSpeed += sub.rudderAngle * rudderFlow * SUB_HANDLING.rudderSideKick * dt;
+  const effectiveLatDrag =
+    SUB_HANDLING.lateralDragLinear + SUB_HANDLING.lateralDragQuad * Math.abs(latSpeed);
+  latSpeed *= Math.exp(-effectiveLatDrag * dt);
+  if (
+    Math.abs(sub.turnVelocity) < 0.001 &&
+    Math.abs(sub.rudderAngle) < 0.001 &&
+    Math.abs(latSpeed) < 0.03
+  ) {
+    latSpeed = 0;
+  }
+
+  sub.forwardSpeed = longSpeed;
+  sub.strafeSpeed = latSpeed;
+  sub.velX = fwdX * longSpeed + rightX * latSpeed;
+  sub.velZ = fwdZ * longSpeed + rightZ * latSpeed;
+
+  sub.pos.x += sub.velX * dt;
+  sub.pos.z += sub.velZ * dt;
 
   // Enforce Scenario Patrol Box boundary so submarine remains inside the boxed AO
   if (scenarioState.boundaryWarnCooldown > 0) {
@@ -2494,17 +2603,35 @@ function updateSubmarine(dt, time) {
   }
   const boxLimit = scenarioState.boxHalfSize;
   if (Math.abs(sub.pos.x) > boxLimit || Math.abs(sub.pos.z) > boxLimit) {
+    if ((sub.pos.x > boxLimit && sub.velX > 0) || (sub.pos.x < -boxLimit && sub.velX < 0)) {
+      sub.velX = 0;
+    }
+    if ((sub.pos.z > boxLimit && sub.velZ > 0) || (sub.pos.z < -boxLimit && sub.velZ < 0)) {
+      sub.velZ = 0;
+    }
     sub.pos.x = THREE.MathUtils.clamp(sub.pos.x, -boxLimit, boxLimit);
     sub.pos.z = THREE.MathUtils.clamp(sub.pos.z, -boxLimit, boxLimit);
+    sub.forwardSpeed = sub.velX * fwdX + sub.velZ * fwdZ;
+    sub.strafeSpeed = sub.velX * rightX + sub.velZ * rightZ;
     if (scenarioState.boundaryWarnCooldown <= 0) {
       scenarioState.boundaryWarnCooldown = 6.0;
       addCombatLog('PATROL SECTOR BOUNDARY REACHED — TURN INWARD TO REMAIN IN AO.', 'hit');
     }
   }
 
-  // Soft collision avoidance so submarine doesn't clip straight inside an afloat ship hull when inspecting super closely
+  // Shallow / periscope-depth hull collision & ramming physics
+  // Deep-submerged at 200 ft, the submarine passes safely underneath surface ship keels.
   for (const ship of ships) {
+    if (ship.ramCooldown > 0) {
+      ship.ramCooldown = Math.max(0, ship.ramCooldown - dt);
+    }
     if (ship.sunk) continue;
+    if (ship.sinking && ship.sinkDepth > ship.spec.freeboard + 4.0) continue;
+
+    // Submarine sail & upper hull clear the vessel's keel once deeper than ~58 ft + ship draft
+    const keelClearanceDepthFt = 58.0 + ship.spec.draft * 3.28084;
+    if (sub.depthFt > keelClearanceDepthFt) continue;
+
     const dx = sub.pos.x - ship.mesh.position.x;
     const dz = sub.pos.z - ship.mesh.position.z;
     const sfx = Math.sin(ship.heading);
@@ -2514,18 +2641,126 @@ function updateSubmarine(dt, time) {
 
     const along = dx * sfx + dz * sfz;
     const across = dx * srx + dz * srz;
-    const minAlong = ship.spec.length * 0.51 + 8;
-    const minAcross = ship.spec.beam * 0.55 + 8;
+    const halfL = ship.spec.length * 0.49 + 6.0;
+    if (Math.abs(along) >= halfL) continue;
 
-    if (Math.abs(along) < minAlong && Math.abs(across) < minAcross) {
-      const pushSide = across >= 0 ? 1 : -1;
-      const overlap = minAcross - Math.abs(across);
-      sub.pos.x += srx * pushSide * overlap;
-      sub.pos.z += srz * pushSide * overlap;
+    const normS = THREE.MathUtils.clamp(along / (ship.spec.length * 0.49), -1, 1);
+    const halfW = ship.spec.beam * 0.5 * Math.max(0.28, 1 - 0.48 * normS * normS) + 6.0;
+    if (Math.abs(across) >= halfW) continue;
+
+    // Determine minimum-penetration contact normal (bow/stern vs broadside)
+    const overlapAlong = halfL - Math.abs(along);
+    const overlapAcross = halfW - Math.abs(across);
+    let nx;
+    let nz;
+    let overlap;
+    if (overlapAlong < overlapAcross) {
+      const endSign = along >= 0 ? 1 : -1;
+      nx = sfx * endSign;
+      nz = sfz * endSign;
+      overlap = overlapAlong;
+    } else {
+      const sideSign = across >= 0 ? 1 : -1;
+      nx = srx * sideSign;
+      nz = srz * sideSign;
+      overlap = overlapAcross;
+    }
+
+    // Separate submarine cleanly outside ship hull envelope
+    sub.pos.x += nx * (overlap + 1.2);
+    sub.pos.z += nz * (overlap + 1.2);
+
+    // Relative velocity between submarine and moving ship
+    const subSpeedBefore = Math.hypot(sub.velX, sub.velZ);
+    const shipVelX = sfx * ship.currentSpeedMs;
+    const shipVelZ = sfz * ship.currentSpeedMs;
+    const relVelX = sub.velX - shipVelX;
+    const relVelZ = sub.velZ - shipVelZ;
+    const relNormalVel = relVelX * nx + relVelZ * nz;
+    const closingSpeed = Math.max(0, -relNormalVel);
+    const relTotalSpeed = Math.hypot(relVelX, relVelZ);
+    const effectiveImpactSpeed = Math.max(closingSpeed, relTotalSpeed * 0.45);
+
+    // Rebound submarine away from the ship's steel hull in world space
+    if (relNormalVel < 3.5) {
+      const bounceDelta = -relNormalVel + Math.max(3.8, closingSpeed * 0.38);
+      sub.velX += nx * bounceDelta;
+      sub.velZ += nz * bounceDelta;
+    }
+
+    // Jar telegraph down if the submarine drove bow-first into the hull under ahead power
+    const bowIntoHull = fwdX * nx + fwdZ * nz;
+    if (bowIntoHull < -0.45 && sub.throttleSpeed > 0 && closingSpeed > 4.0) {
+      sub.throttleSpeed *= 0.3;
+    }
+
+    // Impart slight rotational yaw deflection from glancing / off-center hull contact
+    const crossTorque = fwdX * nz - fwdZ * nx;
+    sub.turnVelocity = THREE.MathUtils.clamp(
+      sub.turnVelocity - crossTorque * Math.min(0.35, 0.08 + effectiveImpactSpeed * 0.012),
+      -0.75,
+      0.75
+    );
+
+    sub.forwardSpeed = sub.velX * fwdX + sub.velZ * fwdZ;
+    sub.strafeSpeed = sub.velX * rightX + sub.velZ * rightZ;
+
+    // Apply collision damage, audio/visual feedback & destroyer alert (with per-ship cooldown)
+    if (!ship.ramCooldown || ship.ramCooldown <= 0) {
+      ship.ramCooldown = 1.35;
+
+      const tonnageNorm = THREE.MathUtils.clamp(
+        Math.log(ship.spec.tonnage / 950) / Math.log(42000 / 950),
+        0,
+        1
+      );
+      const tonnageMult = THREE.MathUtils.lerp(0.75, 1.48, tonnageNorm);
+      const isBowRammed = along > ship.spec.length * 0.34 && ship.currentSpeedMs > 3.5;
+      const bowRamMult = isBowRammed ? 1.25 : 1.0;
+      const baseDmg = 6 + effectiveImpactSpeed * 1.85;
+      const dmg = THREE.MathUtils.clamp(
+        Math.round(baseDmg * tonnageMult * bowRamMult),
+        5,
+        100
+      );
+
+      const severity = THREE.MathUtils.clamp(dmg / 55, 0.3, 1.0);
+      sound.playHullCollision(severity);
+
+      const contactX = sub.pos.x - nx * 5.0;
+      const contactZ = sub.pos.z - nz * 5.0;
+      const contactWaterY = getWaveHeight(contactX, contactZ, time);
+      effects.spawnWaterRing(contactX, contactWaterY, contactZ, 2.5, 18 + severity * 16, 1.4, 0.85);
+      effects.spawnDepthChargePlume(contactX, contactWaterY, contactZ, 0.4 + severity * 0.42);
+
+      radarBlasts.push({
+        x: contactX,
+        z: contactZ,
+        age: 0,
+        life: 1.3,
+        maxRadius: 110,
+        color: '255, 120, 75',
+      });
+
+      const isShipRammingSub = isBowRammed || ship.currentSpeedMs > subSpeedBefore * 1.15;
+      addCombatLog(
+        isShipRammingSub
+          ? `RAMMED BY ${ship.name} (${ship.spec.className.toUpperCase()})!`
+          : `HULL COLLISION WITH ${ship.name} (${ship.spec.className.toUpperCase()})!`,
+        'hit'
+      );
+
+      applySubDamage(
+        dmg,
+        isShipRammingSub
+          ? `ramming attack from ${ship.name}`
+          : `hull collision with ${ship.name}`
+      );
+      alertNearbyDestroyers(sub.pos, 'HULL COLLISION TRANSIENT');
     }
   }
 
-  sound.updateSubMovement(sub.forwardSpeed / sub.maxForwardSpeed);
+  sound.updateSubMovement(Math.hypot(sub.velX, sub.velZ) / sub.maxForwardSpeed);
 
   // Reload torpedo tubes
   for (const t of sub.tubes) {
