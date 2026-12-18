@@ -93,6 +93,31 @@ export class SoundEngine {
     osc.stop(now + 0.95);
   }
 
+  playScopeZoom(stepIdx = 0) {
+    this.init();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const baseFreq = stepIdx === 0 ? 520 : 640 + stepIdx * 130;
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(
+      stepIdx === 0 ? 390 : baseFreq * 1.14,
+      now + 0.075
+    );
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
   playBallastDive(isDiving = true) {
     this.init();
     if (!this.ctx || this.muted) return;

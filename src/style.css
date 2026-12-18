@@ -717,6 +717,24 @@ body {
   text-align: center;
 }
 
+.radar-panel.radar-zoomed {
+  z-index: 12;
+  background: rgba(5, 17, 20, 0.93);
+  border-color: rgba(95, 250, 175, 0.55);
+  box-shadow:
+    0 8px 30px rgba(0, 0, 0, 0.82),
+    0 0 22px rgba(65, 225, 145, 0.14),
+    inset 0 0 22px rgba(45, 180, 120, 0.1);
+}
+
+.radar-panel.radar-zoomed .panel-header {
+  font-size: 11px;
+}
+
+.radar-panel.radar-zoomed .radar-footer {
+  font-size: 10px;
+}
+
 #radar-canvas {
   display: block;
   margin: 0 auto;

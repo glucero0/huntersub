@@ -44,6 +44,104 @@ let titleUnlockTime = 0;
 
 const RADAR_MAX_RANGE = 2800; // 2.8 km immediate vicinity & hydrophone scope range
 
+const RADAR_SIZE_LEVELS = [
+  { mult: 1.0, label: '1.0x' },
+  { mult: 1.5, label: '1.5x' },
+  { mult: 2.05, label: '2.0x' },
+  { mult: 2.65, label: '2.6x' },
+];
+let radarSizeIdx = 0;
+let currentMiniRadarCssSize = 180;
+
+// Submarine plotted path trail (~1 to 2 inches behind the center caret before falling off)
+const SUB_TRAIL_MAX_DIST_M = 2050;
+const SUB_TRAIL_SAMPLE_STEP_M = 7.5;
+const subTrail = [];
+
+function applyRadarGadgetSize() {
+  const panelEl = document.getElementById('mini-radar-panel');
+  const canvasEl = document.getElementById('radar-canvas');
+  if (!panelEl || !canvasEl) return;
+
+  const baseSize = window.innerWidth <= 1060 ? 148 : 180;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  if (radarSizeIdx === 0) {
+    currentMiniRadarCssSize = baseSize;
+    panelEl.style.width = '';
+    canvasEl.style.width = '';
+    canvasEl.style.height = '';
+    panelEl.classList.remove('radar-zoomed');
+  } else {
+    const maxFit = Math.max(
+      baseSize + 60,
+      Math.min(window.innerHeight - 108, window.innerWidth - 64)
+    );
+    const maxMult = RADAR_SIZE_LEVELS[RADAR_SIZE_LEVELS.length - 1].mult;
+    const fullMax = Math.min(Math.round(baseSize * maxMult), maxFit);
+    const stepFrac = (RADAR_SIZE_LEVELS[radarSizeIdx].mult - 1) / (maxMult - 1);
+    const targetSize = Math.round(baseSize + (fullMax - baseSize) * stepFrac);
+
+    currentMiniRadarCssSize = targetSize;
+    canvasEl.style.width = `${targetSize}px`;
+    canvasEl.style.height = `${targetSize}px`;
+    panelEl.style.width = `${targetSize + 28}px`;
+    panelEl.classList.add('radar-zoomed');
+  }
+
+  const targetBufferPx = Math.round(currentMiniRadarCssSize * dpr);
+  if (canvasEl.width !== targetBufferPx || canvasEl.height !== targetBufferPx) {
+    canvasEl.width = targetBufferPx;
+    canvasEl.height = targetBufferPx;
+  }
+}
+
+function cycleRadarSize() {
+  radarSizeIdx = (radarSizeIdx + 1) % RADAR_SIZE_LEVELS.length;
+  applyRadarGadgetSize();
+  sound.playScopeZoom(radarSizeIdx);
+}
+
+function updateSubTrail() {
+  const curX = sub.pos.x;
+  const curZ = sub.pos.z;
+  if (subTrail.length === 0) {
+    subTrail.push({ x: curX, z: curZ });
+    return;
+  }
+
+  const last = subTrail[subTrail.length - 1];
+  if (Math.hypot(curX - last.x, curZ - last.z) >= SUB_TRAIL_SAMPLE_STEP_M) {
+    subTrail.push({ x: curX, z: curZ });
+  }
+
+  let prevX = curX;
+  let prevZ = curZ;
+  let accumDist = 0;
+
+  for (let i = subTrail.length - 1; i >= 0; i--) {
+    const pt = subTrail[i];
+    const segLen = Math.hypot(prevX - pt.x, prevZ - pt.z);
+    if (accumDist + segLen >= SUB_TRAIL_MAX_DIST_M) {
+      const remain = SUB_TRAIL_MAX_DIST_M - accumDist;
+      if (remain < 0.05 && i < subTrail.length - 1) {
+        subTrail.splice(0, i + 1);
+      } else {
+        const t = segLen > 0.0001 ? remain / segLen : 0;
+        pt.x = prevX + (pt.x - prevX) * t;
+        pt.z = prevZ + (pt.z - prevZ) * t;
+        if (i > 0) {
+          subTrail.splice(0, i);
+        }
+      }
+      break;
+    }
+    accumDist += segLen;
+    prevX = pt.x;
+    prevZ = pt.z;
+  }
+}
+
 // --- Scenario Configuration & Active Boxed Patrol State ---
 const scenarioConfig = {
   category: 'Civilian',
@@ -307,6 +405,8 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (code === 'KeyZ' && !e.repeat) {
     if (!sub.isSubmergedView) cycleZoom(1);
+  } else if (code === 'KeyH' && !e.repeat) {
+    if (!sub.isSubmergedView) cycleRadarSize();
   } else if (code === 'KeyC' && !e.repeat) {
     sub.periscopeOffset = 0;
     sub.pitch = 0.01;
@@ -509,6 +609,7 @@ function clearWorldEntities() {
   pendingDepthCharges.length = 0;
   pendingShells.length = 0;
   radarBlasts.length = 0;
+  subTrail.length = 0;
   lockedShip = null;
   leadEl.style.display = 'none';
 }
@@ -786,6 +887,8 @@ function quitToTitleScreen() {
 
   clearWorldEntities();
   logContainer.replaceChildren();
+  radarSizeIdx = 0;
+  applyRadarGadgetSize();
   sub.damageFlash = 0;
   document.getElementById('damage-flash').style.opacity = '0';
 
@@ -1060,6 +1163,10 @@ function startScenarioPatrol() {
   camera.fov = BASE_FOV;
   camera.updateProjectionMatrix();
   document.getElementById('hud-zoom').textContent = ZOOM_LEVELS[0].label;
+  radarSizeIdx = 0;
+  applyRadarGadgetSize();
+  subTrail.length = 0;
+  subTrail.push({ x: sub.pos.x, z: sub.pos.z });
 
   sub.shakeIntensity = 0;
   sub.hull = 100;
@@ -1706,12 +1813,80 @@ function drawCompassTape(bearingDeg) {
   }
 }
 
-function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
-  const w = canvasEl.width;
-  const h = canvasEl.height;
+function drawSubTrail(ctx, cx, cy, radius, maxRange, detailed, uiScale) {
+  if (subTrail.length === 0) return;
+
+  const pts = [{ x: cx, y: cy, wx: sub.pos.x, wz: sub.pos.z, d: 0 }];
+  let totalDist = 0;
+
+  for (let i = subTrail.length - 1; i >= 0; i--) {
+    const tp = subTrail[i];
+    const prev = pts[pts.length - 1];
+    const segM = Math.hypot(tp.x - prev.wx, tp.z - prev.wz);
+    if (segM < 0.4) continue;
+
+    totalDist += segM;
+    const dx = tp.x - sub.pos.x;
+    const dz = tp.z - sub.pos.z;
+    const px = cx + (-dx / maxRange) * radius;
+    const py = cy - (dz / maxRange) * radius;
+    pts.push({ x: px, y: py, wx: tp.x, wz: tp.z, d: totalDist });
+  }
+
+  if (pts.length < 2 || totalDist < 3.0) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius - 1, 0, Math.PI * 2);
+  ctx.clip();
+
+  const segCount = pts.length - 1;
+  const bandCount = Math.min(22, segCount);
+  const headWidth = detailed ? 2.8 : 1.85 * uiScale;
+  const tailWidth = detailed ? 1.0 : 0.75 * uiScale;
+
+  for (let b = 0; b < bandCount; b++) {
+    const idxStart = Math.floor((b * segCount) / bandCount);
+    const idxEnd = Math.floor(((b + 1) * segCount) / bandCount);
+    if (idxEnd <= idxStart) continue;
+
+    const dMid = 0.5 * (pts[idxStart].d + pts[idxEnd].d);
+    const distFrac = THREE.MathUtils.clamp(dMid / SUB_TRAIL_MAX_DIST_M, 0, 1);
+    const fade = Math.pow(1 - distFrac, 1.25);
+    const tipTaper = THREE.MathUtils.clamp((totalDist - dMid) / 45, 0.14, 1);
+    const alpha = 0.86 * fade * tipTaper;
+    if (alpha <= 0.015) continue;
+
+    ctx.strokeStyle = `rgba(110, 255, 200, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = THREE.MathUtils.lerp(headWidth, tailWidth, distFrac);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = b === 0 || b === bandCount - 1 ? 'round' : 'butt';
+
+    ctx.beginPath();
+    ctx.moveTo(pts[idxStart].x, pts[idxStart].y);
+    for (let k = idxStart + 1; k <= idxEnd; k++) {
+      ctx.lineTo(pts[k].x, pts[k].y);
+    }
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawRadarPlot(ctx, canvasEl, time, detailed = false, logicalSize = 0) {
+  const w = logicalSize || canvasEl.width;
+  const h = logicalSize || canvasEl.height;
+  const scaleX = canvasEl.width / w;
+  const scaleY = canvasEl.height / h;
+
+  ctx.save();
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+
+  const zoomFactor = detailed ? 1.0 : Math.max(1.0, w / 180);
+  const uiScale = detailed ? 1.0 : 1 + (zoomFactor - 1) * 0.36;
   const cx = w * 0.5;
   const cy = h * 0.5;
-  const margin = detailed ? 38 : 10;
+  const margin = detailed ? 38 : Math.round(10 * Math.pow(zoomFactor, 0.55));
   const radius = cx - margin;
   const maxRange = RADAR_MAX_RANGE; // 2.8 km immediate vicinity North-Up hydrophone plot
 
@@ -1732,8 +1907,8 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
     ctx.clip();
 
     ctx.strokeStyle = detailed ? 'rgba(255, 209, 102, 0.44)' : 'rgba(255, 209, 102, 0.36)';
-    ctx.lineWidth = detailed ? 1.6 : 1.1;
-    ctx.setLineDash(detailed ? [7, 5] : [4, 4]);
+    ctx.lineWidth = detailed ? 1.6 : 1.1 * uiScale;
+    ctx.setLineDash(detailed ? [7, 5] : [4 * uiScale, 4 * uiScale]);
     ctx.strokeRect(boxLeft, boxTop, boxRight - boxLeft, boxBottom - boxTop);
     ctx.restore();
   }
@@ -1761,15 +1936,15 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
 
     // Thick pulsing red rim arc along radar perimeter
     ctx.strokeStyle = `rgba(255, 58, 48, ${flashAlpha.toFixed(3)})`;
-    ctx.lineWidth = detailed ? 6.5 : 4.2;
+    ctx.lineWidth = detailed ? 6.5 : 4.2 * uiScale;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius - (detailed ? 3.5 : 2.2), ang - halfArc, ang + halfArc);
+    ctx.arc(cx, cy, radius - (detailed ? 3.5 : 2.2 * uiScale), ang - halfArc, ang + halfArc);
     ctx.stroke();
 
     // Outward-pointing red directional beacon chevron
-    const tipR = radius - (detailed ? 7 : 4);
-    const baseR = tipR - (detailed ? 13 : 7.5);
-    const wingSpan = detailed ? 8.5 : 5;
+    const tipR = radius - (detailed ? 7 : 4 * uiScale);
+    const baseR = tipR - (detailed ? 13 : 7.5 * uiScale);
+    const wingSpan = detailed ? 8.5 : 5 * uiScale;
     const cosA = Math.cos(ang);
     const sinA = Math.sin(ang);
     const perpX = -sinA;
@@ -1783,7 +1958,7 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
     ctx.closePath();
     ctx.fill();
 
-    if (detailed) {
+    if (detailed || zoomFactor >= 1.9) {
       const brgStr = formatDeg(radToCompass(scenarioState.distantBearingRad));
       const distKm = (scenarioState.distantDistM / 1000).toFixed(1);
       const labelR = radius * 0.72;
@@ -1810,12 +1985,12 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
     ctx.arc(cx, cy, radius * rFrac, 0, Math.PI * 2);
     ctx.stroke();
 
-    if (detailed) {
+    if (detailed || (zoomFactor >= 1.45 && rFrac < 1.0)) {
       const kmVal = ((maxRange * rFrac) / 1000).toFixed(1);
       const lx = cx + Math.cos(-Math.PI * 0.25) * (radius * rFrac) + 4;
       const ly = cy + Math.sin(-Math.PI * 0.25) * (radius * rFrac) - 4;
-      ctx.fillStyle = 'rgba(120, 225, 175, 0.65)';
-      ctx.font = '10px Consolas, monospace';
+      ctx.fillStyle = 'rgba(120, 225, 175, 0.62)';
+      ctx.font = `${detailed ? 10 : Math.round(9 * uiScale)}px Consolas, monospace`;
       ctx.textAlign = 'left';
       ctx.fillText(`${kmVal}km`, lx, ly);
     }
@@ -1867,10 +2042,16 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
     }
     ctx.textBaseline = 'alphabetic';
   } else {
+    const fontSize = Math.round(9 * uiScale);
     ctx.fillStyle = '#62b88e';
-    ctx.font = 'bold 9px Consolas, monospace';
+    ctx.font = `bold ${fontSize}px Consolas, monospace`;
     ctx.textAlign = 'center';
-    ctx.fillText('N', cx, 10);
+    ctx.fillText('N', cx, Math.round(10 * uiScale));
+    if (zoomFactor >= 1.45) {
+      ctx.fillText('S', cx, h - Math.round(4 * uiScale));
+      ctx.fillText('E', w - Math.round(7 * uiScale), cy + Math.round(3 * uiScale));
+      ctx.fillText('W', Math.round(7 * uiScale), cy + Math.round(3 * uiScale));
+    }
   }
 
   // Periscope viewing cone when at periscope depth
@@ -1891,8 +2072,8 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
   const lineLen = detailed ? radius * 0.94 : radius * 0.55;
   ctx.save();
   ctx.strokeStyle = detailed ? 'rgba(255, 220, 120, 0.65)' : 'rgba(255, 255, 255, 0.45)';
-  ctx.lineWidth = detailed ? 1.5 : 1;
-  ctx.setLineDash(detailed ? [6, 6] : [3, 4]);
+  ctx.lineWidth = detailed ? 1.5 : 1 * uiScale;
+  ctx.setLineDash(detailed ? [6, 6] : [3 * uiScale, 4 * uiScale]);
   ctx.beginPath();
   ctx.moveTo(cx, cy);
   ctx.lineTo(cx + Math.cos(subBowClock) * lineLen, cy + Math.sin(subBowClock) * lineLen);
@@ -1901,7 +2082,7 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
 
   // Rotating hydrophone sweep wedge & leading line
   const sweepAngle = (time * 1.4) % (Math.PI * 2);
-  if (detailed) {
+  if (detailed || zoomFactor >= 1.45) {
     ctx.fillStyle = 'rgba(90, 255, 175, 0.08)';
     ctx.beginPath();
     ctx.moveTo(cx, cy);
@@ -1910,7 +2091,7 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
     ctx.fill();
   }
   ctx.strokeStyle = 'rgba(110, 255, 185, 0.48)';
-  ctx.lineWidth = detailed ? 1.6 : 1;
+  ctx.lineWidth = detailed ? 1.6 : 1 * uiScale;
   ctx.beginPath();
   ctx.moveTo(cx, cy);
   ctx.lineTo(cx + Math.cos(sweepAngle) * radius, cy + Math.sin(sweepAngle) * radius);
@@ -1927,25 +2108,28 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
       const px = cx + eastFrac * radius;
       const py = cy - northFrac * radius;
 
-      if (detailed) {
-        const wakeX = px - (-torp.dirX) * 18;
-        const wakeY = py - (-torp.dirZ) * 18;
+      if (detailed || zoomFactor >= 1.9) {
+        const wakeLen = detailed ? 18 : 13 * uiScale;
+        const wakeX = px - (-torp.dirX) * wakeLen;
+        const wakeY = py - (-torp.dirZ) * wakeLen;
         ctx.strokeStyle = 'rgba(190, 245, 255, 0.65)';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = detailed ? 2 : 1.5 * uiScale;
         ctx.beginPath();
         ctx.moveTo(wakeX, wakeY);
         ctx.lineTo(px, py);
         ctx.stroke();
 
-        ctx.fillStyle = '#d6f8ff';
-        ctx.font = 'bold 10px Consolas, monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText('TORP', px + 6, py + 3);
+        if (detailed) {
+          ctx.fillStyle = '#d6f8ff';
+          ctx.font = 'bold 10px Consolas, monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText('TORP', px + 6, py + 3);
+        }
       }
 
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(px, py, detailed ? 3.5 : 2.2, 0, Math.PI * 2);
+      ctx.arc(px, py, detailed ? 3.5 : 2.2 * uiScale, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -1962,7 +2146,7 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
       const t = rb.age / rb.life;
       const rPx = Math.max(2, (rb.maxRadius / maxRange) * radius * t);
       ctx.strokeStyle = `rgba(${rb.color}, ${(1 - t) * 0.75})`;
-      ctx.lineWidth = detailed ? 1.8 : 1.1;
+      ctx.lineWidth = detailed ? 1.8 : 1.1 * uiScale;
       ctx.beginPath();
       ctx.arc(px, py, rPx, 0, Math.PI * 2);
       ctx.stroke();
@@ -1982,26 +2166,26 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
 
     const px = cx + eastFrac * radius;
     const py = cy - northFrac * radius;
-    const scaleMult = detailed ? 2.1 : 1.0;
+    const scaleMult = detailed ? 2.1 : uiScale;
     const blipSize = Math.max(3, ship.spec.length / 42) * scaleMult;
-    const blipHalfW = detailed ? 3.5 : 2;
+    const blipHalfW = detailed ? 3.5 : 2 * uiScale;
     const isHuntingDD = ship.spec.id === 'DESTROYER' && !ship.sinking && ship.aiState && ship.aiState !== 'PATROL';
 
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(-ship.heading);
 
-    // Course velocity leader line on large plot
-    if (detailed && !ship.sinking && ship.currentSpeedMs > 0.5) {
+    // Course velocity leader line on large or zoomed plot
+    if ((detailed || zoomFactor >= 1.45) && !ship.sinking && ship.currentSpeedMs > 0.5) {
       ctx.strokeStyle = isHuntingDD
         ? 'rgba(255, 92, 77, 0.8)'
         : ship === lockedShip
         ? 'rgba(255, 209, 102, 0.7)'
         : 'rgba(109, 255, 184, 0.55)';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = detailed ? 1.4 : 1.15 * uiScale;
       ctx.beginPath();
       ctx.moveTo(0, -blipSize);
-      ctx.lineTo(0, -blipSize - 18);
+      ctx.lineTo(0, -blipSize - (detailed ? 18 : 11 * uiScale));
       ctx.stroke();
     }
 
@@ -2017,9 +2201,10 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
     ctx.fillRect(-blipHalfW, -blipSize, blipHalfW * 2, blipSize * 2);
 
     if (ship === lockedShip) {
+      const pad = detailed ? 4 : 3.5 * uiScale;
       ctx.strokeStyle = '#ffd166';
-      ctx.lineWidth = detailed ? 1.5 : 1;
-      ctx.strokeRect(-blipHalfW - 4, -blipSize - 4, (blipHalfW + 4) * 2, (blipSize + 4) * 2);
+      ctx.lineWidth = detailed ? 1.5 : 1 * uiScale;
+      ctx.strokeRect(-blipHalfW - pad, -blipSize - pad, (blipHalfW + pad) * 2, (blipSize + pad) * 2);
     }
     ctx.restore();
 
@@ -2053,15 +2238,18 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
     }
   }
 
+  // Plotted submarine path trail following behind the center caret (~1 to 2 inches, then falling off)
+  drawSubTrail(ctx, cx, cy, radius, maxRange, detailed, uiScale);
+
   // True course-over-ground velocity vector (shows leeway/drift divergence from bow heading in turns)
   const subWaterSpeed = Math.hypot(sub.velX, sub.velZ);
   if (subWaterSpeed > 0.8) {
     const cogClock = Math.atan2(-sub.velZ, -sub.velX);
     const speedFrac = Math.min(1, subWaterSpeed / sub.maxForwardSpeed);
-    const vecLen = (detailed ? 20 : 10) + speedFrac * (detailed ? 36 : 16);
+    const vecLen = (detailed ? 20 : 10 * uiScale) + speedFrac * (detailed ? 36 : 16 * uiScale);
     ctx.save();
     ctx.strokeStyle = detailed ? 'rgba(110, 240, 255, 0.72)' : 'rgba(110, 240, 255, 0.58)';
-    ctx.lineWidth = detailed ? 2.0 : 1.3;
+    ctx.lineWidth = detailed ? 2.0 : 1.3 * uiScale;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(cx + Math.cos(cogClock) * vecLen, cy + Math.sin(cogClock) * vecLen);
@@ -2070,7 +2258,7 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
   }
 
   // Player submarine icon at center — rotates live as A and D turn the submarine!
-  const subScale = detailed ? 1.65 : 1.0;
+  const subScale = detailed ? 1.65 : uiScale;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(-sub.heading);
@@ -2083,13 +2271,15 @@ function drawRadarPlot(ctx, canvasEl, time, detailed = false) {
   ctx.closePath();
   ctx.fill();
   ctx.restore();
+
+  ctx.restore();
 }
 
 function drawRadarScope(time) {
   if (sub.isSubmergedView) {
     drawRadarPlot(largeRadarCtx, largeRadarCanvas, time, true);
   } else {
-    drawRadarPlot(radarCtx, radarCanvas, time, false);
+    drawRadarPlot(radarCtx, radarCanvas, time, false, currentMiniRadarCssSize);
   }
 }
 
@@ -2138,13 +2328,19 @@ function updateTargetingAndHUD() {
   if (scenarioState.distantFlashActive) {
     const alertBrg = formatDeg(radToCompass(scenarioState.distantBearingRad));
     const alertKm = (scenarioState.distantDistM / 1000).toFixed(1);
-    radarFooterEl.textContent = `MORE SHIPS: BRG ${alertBrg}`;
+    radarFooterEl.textContent =
+      radarSizeIdx > 0
+        ? `MORE SHIPS: BRG ${alertBrg} (${alertKm} KM) • PLOT ${RADAR_SIZE_LEVELS[radarSizeIdx].label}`
+        : `MORE SHIPS: BRG ${alertBrg}`;
     if (submergedRadarStatusEl) {
       submergedRadarStatusEl.textContent =
         `AREA CLEAR — MORE TARGETS BEARING ${alertBrg} (${alertKm} KM)`;
     }
   } else {
-    radarFooterEl.textContent = 'RANGE SCALE: 2.8 KM';
+    radarFooterEl.textContent =
+      radarSizeIdx > 0
+        ? `RANGE SCALE: 2.8 KM • PLOT ${RADAR_SIZE_LEVELS[radarSizeIdx].label}`
+        : 'RANGE SCALE: 2.8 KM';
     if (submergedRadarStatusEl) {
       submergedRadarStatusEl.textContent = 'RANGE SCALE: 2.8 KM (NORTH-UP)';
     }
@@ -2760,6 +2956,7 @@ function updateSubmarine(dt, time) {
     }
   }
 
+  updateSubTrail();
   sound.updateSubMovement(Math.hypot(sub.velX, sub.velZ) / sub.maxForwardSpeed);
 
   // Reload torpedo tubes
@@ -2808,7 +3005,10 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  applyRadarGadgetSize();
 });
+
+applyRadarGadgetSize();
 
 function updateDistantRadarGuidance() {
   if (scenarioState.victoryPending || gamePhase !== 'PLAYING') {
