@@ -58,6 +58,7 @@ This is a work in progress! Use at your own risk!
 | `↓` / `↑` (`Down` / `Up` Arrow) | Dive to `200 ft` *(Full-Screen Hydrophone Plot & safe keel clearance under ships)* / Return to Periscope Depth (`45 ft`) |
 | `Enter` | Fire Torpedo (straight ahead along periscope crosshairs) |
 | `Space` | Tactical Pause / Resume (with option to launch a `New Scenario`) |
+| 'H' | Zoom Hydrophone (4 levels) |
 | `Esc` | Confirm Quit / Restart to Start Screen (`Yes` / `Y` quits to title screen; `No` / `N` / `Esc` resumes scenario) |
 | `Z` / Mouse Wheel | Cycle Periscope Optical Zoom (`1.0x` / `2.5x` / `5.0x`) |
 | `←` / `→` or Mouse Drag | Pan Periscope Independently (`C` to re-center on bow) |
